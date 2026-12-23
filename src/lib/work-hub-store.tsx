@@ -594,6 +594,10 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
   // content over a workspace this client has not seen yet.
   const [itemsSchemaVersion, setItemsSchemaVersion] = useState<number | null>(null);
   const [itemsLoaded, setItemsLoaded] = useState(false);
+  // The `{workspaceId}_{uid}` whose shared AND private data has been merged into
+  // local state. Nothing is saved to Firestore for any other pair: until then,
+  // local state is missing content, and saving it would delete that content.
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const pathname = usePathname();
 
   // Clear auth error when the user navigates
@@ -773,8 +777,16 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const syncKey = `${currentWorkspaceId}_${user.uid}`;
+    const syncStartedAt = new Date().toISOString();
+    // Left over from the previous workspace, these would carry its items into
+    // this one.
+    pendingItemIdsRef.current = new Set();
+    pendingRequestIdsRef.current = new Set();
+    remoteItemsRef.current = new Map();
+
     const wsDocRef = doc(db, "workspaces", currentWorkspaceId);
-    const privateWsRef = doc(db, "private_workspaces", `${currentWorkspaceId}_${user.uid}`);
+    const privateWsRef = doc(db, "private_workspaces", syncKey);
     const itemsRef = collection(db, "workspaces", currentWorkspaceId, ITEMS_COLLECTION);
     const requestsRef = collection(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION);
     console.log("[WorkHub] Syncing workspace:", currentWorkspaceId);
@@ -835,12 +847,51 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    /**
+     * Runs once, just before the first merge. Anything the cached workspace
+     * holds that storage does not is a local change made offline or while
+     * loading (an edit, or a deletion that never reached the server). Mark those
+     * ids pending so the merge keeps them and the persist effect writes them
+     * out, instead of the snapshot silently reverting work.
+     *
+     * Only for a cache belonging to this workspace: a fresh browser starts on
+     * demo seed data with no workspace id, and that must never be published
+     * into a workspace the member has just joined.
+     */
+    const seedPendingFromCache = (remote: Map<string, StoredItem>) => {
+      const cached = stateDataRef.current;
+      if (cached.id !== currentWorkspaceId) return;
+
+      // Writes only. A document present remotely but absent locally is another
+      // member's item this client has simply never seen.
+      const { writes } = diffItems(toStoredItems(cached), remote);
+      for (const item of writes) pendingItemIdsRef.current.add(item.id);
+
+      // Private items have no per-item documents to diff, so keep only those
+      // touched since this sync began. Older differences defer to storage, or
+      // an item deleted on another device would come back.
+      for (const item of [
+        ...cached.tasks,
+        ...cached.projects,
+        ...cached.notes,
+        ...cached.links,
+      ]) {
+        if (isOwnerOnly(item) && item.updatedAt >= syncStartedAt) {
+          pendingItemIdsRef.current.add(item.id);
+        }
+      }
+    };
+
     const mergeAndDispatch = () => {
       // Always wait for the workspace document before merging. It is the source
       // of truth for membership and assignmentRequests, and it says which
       // storage layout to read. If only another listener has fired, bail out —
       // this one will fire shortly and trigger a proper merge then.
-      if (!lastPublicData) return;
+      //
+      // The private document is just as necessary: merging without it drops this
+      // member's private items from local state, and the persist effect would
+      // then save that empty list over the real one.
+      if (!lastPublicData || !lastPrivateData) return;
 
       const base = lastPublicData;
       const migrated = base.schemaVersion === ITEMS_SCHEMA_VERSION;
@@ -850,7 +901,12 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       // it has not actually read yet.
       if (migrated && !remoteItems) return;
 
-      const priv = lastPrivateData || normalizeWorkspaceData({});
+      if (migrated && remoteItems && !hydrationSeeded) {
+        hydrationSeeded = true;
+        seedPendingFromCache(remoteItems);
+      }
+
+      const priv = lastPrivateData;
       const current = stateDataRef.current;
 
       const shared = migrated
@@ -928,6 +984,9 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       const localHash = stableHash(current);
 
       setRemoteDataHash(remoteHash);
+      // Batched with the dispatch below, so the persist effect never sees this
+      // key alongside local state from before the merge.
+      setHydratedKey(syncKey);
       if (remoteHash !== localHash) {
         console.log("[WorkHub] Remote update detected. Merging.");
         dispatch({ type: "replace", payload: mergedData });
@@ -968,26 +1027,6 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       });
       remoteItems = next;
       remoteItemsRef.current = next;
-
-      // First snapshot: anything the cached workspace holds that storage does
-      // not is a local change made while offline (an edit, or a deletion that
-      // never reached the server). Mark those ids pending so the merge keeps
-      // them and the persist effect writes them out, instead of the snapshot
-      // silently reverting work.
-      //
-      // Only for a cache belonging to this workspace: a fresh browser starts on
-      // demo seed data with no workspace id, and that must never be published
-      // into a workspace the member has just joined.
-      if (!hydrationSeeded) {
-        hydrationSeeded = true;
-        const cached = stateDataRef.current;
-        if (cached.id === currentWorkspaceId) {
-          // Writes only. A document present remotely but absent locally is
-          // another member's item this client has simply never seen.
-          const { writes } = diffItems(toStoredItems(cached), next);
-          for (const item of writes) pendingItemIdsRef.current.add(item.id);
-        }
-      }
 
       // Retire pending ids the snapshot has caught up with, so storage resumes
       // being authoritative for them.
@@ -1044,6 +1083,9 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       mergeAndDispatch();
     }, (err) => {
       console.error("[WorkHub] Private workspace sync error:", err);
+      // Nothing merges or saves without this document, so say so.
+      setWorkspaceLoadError("Failed to load your private items.");
+      setIsSyncing(false);
     });
 
     return () => {
@@ -1051,6 +1093,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       unsubItems();
       unsubRequests();
       unsubPrivate();
+      setHydratedKey(null);
     };
   }, [user, initialized, currentWorkspaceId]);
 
@@ -1065,6 +1108,12 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       setStorageError((prev) => (prev === null ? prev : null));
 
       if (!user || !currentWorkspaceId) {
+        return;
+      }
+
+      // CLOBBERING PROTECTION: see hydratedKey. Also covers switching workspace,
+      // when local state still holds the previous workspace's items.
+      if (hydratedKey !== `${currentWorkspaceId}_${user.uid}`) {
         return;
       }
 
@@ -1224,6 +1273,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     currentWorkspaceId,
     itemsSchemaVersion,
     itemsLoaded,
+    hydratedKey,
   ]);
 
   useEffect(() => {

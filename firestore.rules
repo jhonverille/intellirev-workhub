@@ -59,6 +59,9 @@ service cloud.firestore {
           && newMember.role == 'member'
           && exists(invitePath)
           && get(invitePath).data.status == 'active'
+          // Also rejects invites re-pointed at this workspace before invite
+          // updates were restricted.
+          && get(invitePath).data.createdBy == resource.data.ownerId
           && get(invitePath).data.workspaceId == workspaceId;
       }
 
@@ -142,7 +145,14 @@ service cloud.firestore {
         && request.auth.uid == request.resource.data.createdBy
         && workspaceData(request.resource.data.workspaceId).ownerId == request.auth.uid;
 
-      allow update, delete: if signedIn() && request.auth.uid == resource.data.createdBy;
+      // Only `status` may change. The create rule checks that the creator owns
+      // the workspace; letting `workspaceId` change afterwards would let anyone
+      // mint an invite for their own workspace and re-point it at another.
+      allow update: if signedIn()
+        && request.auth.uid == resource.data.createdBy
+        && changedKeys().hasOnly(['status']);
+
+      allow delete: if signedIn() && request.auth.uid == resource.data.createdBy;
     }
   }
 }
