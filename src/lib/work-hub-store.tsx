@@ -41,6 +41,7 @@ import {
   ITEMS_COLLECTION,
   ITEMS_SCHEMA_VERSION,
   REQUESTS_COLLECTION,
+  resolveSharing,
   sameItem,
   toStoredItems,
   type StoredItem,
@@ -1323,7 +1324,15 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             ...draft,
             visibility,
             ownerId: ownerId || user?.uid,
-            assigneeIds: visibility === "private" ? [] : draft.assigneeIds,
+            assigneeIds:
+              visibility !== "private"
+                ? draft.assigneeIds
+                : // Added to someone else's private project: the task is theirs, so
+                  // assign its creator. With no assignees it would be filed in the
+                  // creator's private document, where neither of them can see it.
+                  user && ownerId && ownerId !== user.uid
+                  ? [user.uid]
+                  : [],
             id: makeId(),
             completed: draft.completed ?? draft.status === "done",
             createdAt: timestamp,
@@ -1336,6 +1345,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         if (!current) {
           return;
         }
+        const sharing = resolveSharing(current, draft, user?.uid);
 
         dispatch({
           type: "upsert-task",
@@ -1343,8 +1353,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             ...current,
             ...draft,
             id,
-            ownerId: draft.visibility === "private" && user ? user.uid : current.ownerId,
-            assigneeIds: draft.visibility === "private" ? [] : draft.assigneeIds || current.assigneeIds || [],
+            ...sharing,
             completed: draft.completed ?? draft.status === "done",
             updatedAt: new Date().toISOString(),
           },
@@ -1382,6 +1391,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         if (!current) {
           return;
         }
+        const sharing = resolveSharing(current, draft, user?.uid);
 
         dispatch({
           type: "upsert-project",
@@ -1389,12 +1399,11 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             ...current,
             ...draft,
             id,
-            ownerId: draft.visibility === "private" && user ? user.uid : current.ownerId,
-            assigneeIds: draft.visibility === "private" ? [] : draft.assigneeIds || current.assigneeIds || [],
+            ...sharing,
             updatedAt: new Date().toISOString(),
           },
         });
-        if (user && currentWorkspaceId && draft.visibility !== "private") {
+        if (user && currentWorkspaceId && sharing.visibility !== "private") {
           logActivity({ user, workspaceId: currentWorkspaceId, action: "updated", entityType: "project", entityName: draft.name });
         }
       },
@@ -1431,6 +1440,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         if (!current) {
           return;
         }
+        const sharing = resolveSharing(current, draft, user?.uid);
 
         dispatch({
           type: "upsert-note",
@@ -1438,12 +1448,11 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             ...current,
             ...draft,
             id,
-            ownerId: draft.visibility === "private" && user ? user.uid : current.ownerId,
-            assigneeIds: draft.visibility === "private" ? [] : draft.assigneeIds || current.assigneeIds || [],
+            ...sharing,
             updatedAt: new Date().toISOString(),
           },
         });
-        if (user && currentWorkspaceId && draft.visibility !== "private") {
+        if (user && currentWorkspaceId && sharing.visibility !== "private") {
           logActivity({ user, workspaceId: currentWorkspaceId, action: "updated", entityType: "note", entityName: draft.title });
         }
       },

@@ -62,6 +62,37 @@ export function isOwnerOnly(item: {
   return item.visibility === "private" && (item.assigneeIds?.length ?? 0) === 0;
 }
 
+type Sharing = {
+  visibility?: "public" | "private";
+  ownerId?: string;
+  assigneeIds?: string[];
+};
+
+/**
+ * Who owns and can see an item after an edit. Any save of a private item used to
+ * hand it to whoever saved and clear its assignees, so an assignee posting an
+ * update took the item away from its owner.
+ *
+ * - Editing never changes the owner. An item with none is claimed when it is
+ *   made private, since otherwise nobody could see it.
+ * - Only the owner can switch an item between public and private.
+ * - Switching to private ("Only You") clears the assignees. An item that is
+ *   already private keeps them.
+ */
+export function resolveSharing(current: Sharing, draft: Sharing, userId: string | undefined) {
+  const mayChangeVisibility = !current.ownerId || current.ownerId === userId;
+  const visibility = mayChangeVisibility
+    ? (draft.visibility ?? current.visibility)
+    : current.visibility;
+  const becomesPrivate = visibility === "private" && current.visibility !== "private";
+
+  return {
+    visibility,
+    ownerId: current.ownerId ?? (visibility === "private" ? userId : undefined),
+    assigneeIds: becomesPrivate ? [] : (draft.assigneeIds ?? current.assigneeIds ?? []),
+  };
+}
+
 function store(kind: ItemKind, item: { id: string }, deleted: boolean): StoredItem {
   return { ...item, kind, deleted };
 }
