@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-work-hub \"vitest run src/test/firestore-rules.test.ts\"",
     "deploy": "next build && firebase deploy"
   },
   "dependencies": {

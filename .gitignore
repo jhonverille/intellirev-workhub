@@ -45,3 +45,4 @@ next-env.d.ts
 
 # firebase debug output
 firebase-debug.log
+firestore-debug.log
