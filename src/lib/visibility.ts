@@ -58,3 +58,15 @@ export function filterMineOrAssigned<T extends VisibilityScoped>(
 ): T[] {
   return items.filter((item) => isMineOrAssigned(item, userId));
 }
+
+/**
+ * What "Empty trash" may delete. The bin is shared, so clearing it must not
+ * destroy anything belonging to another member, whether or not it is visible.
+ */
+export function canEmptyFromTrash(
+  item: VisibilityScoped,
+  userId: string | null | undefined,
+): boolean {
+  // An ownerless private item is visible to nobody, so never clear it unseen.
+  return item.ownerId ? item.ownerId === userId : item.visibility !== "private";
+}

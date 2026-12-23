@@ -15,6 +15,7 @@ import {
   TrashIcon,
   UserIcon,
 } from "@/components/icons";
+import { requestsToAnswer } from "@/lib/assignment-requests";
 import { appNavigation } from "@/lib/navigation";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { cn } from "@/lib/utils";
@@ -39,9 +40,7 @@ type SidebarProps = {
 export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
   const pathname = usePathname();
   const { data, userRole, user } = useWorkHub();
-  const pendingCount = (data.assignmentRequests || []).filter(
-    (r) => r.toId === user?.uid && r.status === "pending"
-  ).length;
+  const pendingCount = requestsToAnswer(data.assignmentRequests || [], user?.uid).length;
 
   const filteredNavigation = appNavigation;
 
