@@ -12,7 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Surface } from "@/components/ui/surface";
-import { canView, type VisibilityScoped } from "@/lib/visibility";
+import { canEmptyFromTrash, canView, type VisibilityScoped } from "@/lib/visibility";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { formatDate } from "@/lib/utils";
 import { WorkspaceData } from "@/lib/types";
@@ -35,7 +35,9 @@ export default function TrashPage() {
 
   const filteredItems = filter === "all" ? trashItems : trashItems.filter((i) => i.type === filter);
 
-  const totalCount = trashItems.length;
+  // Other members' items stay in the bin, so the button only covers this member's.
+  const ownCount = trashItems.filter((item) => canEmptyFromTrash(item, user?.uid)).length;
+  const hasOthers = ownCount < trashItems.length;
 
   const iconMap = {
     tasks: <CheckSquareIcon className="h-4 w-4" />,
@@ -52,10 +54,12 @@ export default function TrashPage() {
           title="Trash"
           description="Items kept here for safety. You can restore them to their original location or delete them permanently."
         />
-        {totalCount > 0 && (
+        {ownCount > 0 && (
           <button
             onClick={() => {
-              if (confirm("Are you sure you want to empty the trash? This cannot be undone.")) {
+              const scope = `Permanently delete your ${ownCount} ${ownCount === 1 ? "item" : "items"} in the trash?`;
+              const others = hasOthers ? " Items belonging to other members will stay." : "";
+              if (confirm(`${scope}${others} This cannot be undone.`)) {
                 emptyTrash();
               }
             }}

@@ -169,4 +169,6 @@ export type AssignmentRequest = {
   toId: string;
   status: "pending" | "accepted" | "declined";
   timestamp: string;
+  /** Set on an acceptance: the id of the request it answers. */
+  replyTo?: string;
 };

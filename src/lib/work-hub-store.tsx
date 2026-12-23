@@ -31,7 +31,9 @@ import type {
   WorkspaceSettings,
   ActivityEvent,
 } from "@/lib/types";
+import { makeAcceptance, nextAcceptanceSteps } from "@/lib/assignment-requests";
 import { makeId } from "@/lib/utils";
+import { canEmptyFromTrash } from "@/lib/visibility";
 import {
   combineById,
   combineCollections,
@@ -134,7 +136,9 @@ type Action =
       type: "permanent-delete";
       payload: { type: keyof WorkspaceData["trash"]; id: string };
     }
-  | { type: "empty-trash" }
+  | { type: "add-assignee"; payload: { itemType: "project" | "task"; itemId: string; userId: string } }
+  | { type: "remove-requests"; payload: string[] }
+  | { type: "empty-trash"; payload: string | undefined }
   | { type: "update-settings"; payload: WorkspaceSettings };
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -361,17 +365,46 @@ function workspaceReducer(state: State, action: Action): State {
         },
       };
     }
-    case "empty-trash":
+    case "empty-trash": {
+      const keep = (item: { ownerId?: string }) => !canEmptyFromTrash(item, action.payload);
+      const { trash } = state.data;
       return {
         ...state,
         data: {
           ...state.data,
           trash: {
-            tasks: [],
-            projects: [],
-            notes: [],
-            links: [],
+            tasks: trash.tasks.filter(keep),
+            projects: trash.projects.filter(keep),
+            notes: trash.notes.filter(keep),
+            links: trash.links.filter(keep),
           },
+        },
+      };
+    }
+    case "add-assignee": {
+      const { itemType, itemId, userId } = action.payload;
+      const assign = <T extends { id: string; assigneeIds: string[] }>(items: T[]) =>
+        items.map((item) =>
+          item.id === itemId
+            ? { ...item, assigneeIds: [...new Set([...item.assigneeIds, userId])] }
+            : item,
+        );
+      return {
+        ...state,
+        data:
+          itemType === "task"
+            ? { ...state.data, tasks: assign(state.data.tasks) }
+            : { ...state.data, projects: assign(state.data.projects) },
+      };
+    }
+    case "remove-requests":
+      return {
+        ...state,
+        data: {
+          ...state.data,
+          assignmentRequests: state.data.assignmentRequests?.filter(
+            (r) => !action.payload.includes(r.id),
+          ),
         },
       };
     case "update-settings":
@@ -1277,6 +1310,34 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     hydratedKey,
   ]);
 
+  // Finish requests other members accepted for this member's private items. Must
+  // stay below the persist effect: an assignment is then queued for saving before
+  // the documents that asked for it are deleted.
+  useEffect(() => {
+    if (
+      !user ||
+      !currentWorkspaceId ||
+      itemsSchemaVersion !== ITEMS_SCHEMA_VERSION ||
+      hydratedKey !== `${currentWorkspaceId}_${user.uid}`
+    ) {
+      return;
+    }
+
+    for (const step of nextAcceptanceSteps(state.data, user.uid)) {
+      if (step.type === "assign") {
+        dispatch({ type: "add-assignee", payload: step });
+        continue;
+      }
+      for (const id of step.requestIds) {
+        pendingRequestIdsRef.current.add(id);
+        deleteDoc(doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, id)).catch(
+          (err) => console.error("[WorkHub] Failed to clear an answered request:", err),
+        );
+      }
+      dispatch({ type: "remove-requests", payload: step.requestIds });
+    }
+  }, [state.data, user, currentWorkspaceId, itemsSchemaVersion, hydratedKey]);
+
   useEffect(() => {
     if (!initialized) {
       return;
@@ -1520,7 +1581,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       permanentDeleteItem: (type: keyof WorkspaceData["trash"], id: string) => {
         dispatch({ type: "permanent-delete", payload: { type, id } });
       },
-      emptyTrash: () => dispatch({ type: "empty-trash" }),
+      emptyTrash: () => dispatch({ type: "empty-trash", payload: user?.uid }),
       requestAssignment: (itemId: string, itemType: "project" | "task", itemName: string, toId: string) => {
         if (!user || !currentWorkspaceId) return;
 
@@ -1569,6 +1630,30 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       },
       respondToAssignment: (requestId: string, status: "accepted" | "declined") => {
         if (!currentWorkspaceId) return;
+
+        const { assignmentRequests, tasks, projects } = stateDataRef.current;
+        const request = assignmentRequests?.find((r) => r.id === requestId);
+        const items = request?.itemType === "task" ? tasks : projects;
+        if (user && request && status === "accepted" && !items.some((i) => i.id === request.itemId)) {
+          // A private item this member cannot read yet: ask its owner's client to
+          // assign them. The legacy layout has nowhere to put that, so leave the
+          // request unanswered there rather than using it up for nothing.
+          if (itemsSchemaVersionRef.current !== ITEMS_SCHEMA_VERSION) return;
+
+          const acceptance = makeAcceptance(request, {
+            id: user.uid,
+            name: user.displayName || user.email || "Unknown User",
+          });
+          if (assignmentRequests?.some((r) => r.id === acceptance.id)) return;
+
+          pendingRequestIdsRef.current.add(acceptance.id);
+          dispatch({ type: "send-assignment-request", payload: acceptance });
+          setDoc(
+            doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, acceptance.id),
+            sanitizeForFirestore(acceptance),
+          ).catch((err) => console.error("[WorkHub] Failed to accept request:", err));
+          return;
+        }
 
         // 1. Update local state immediately (optimistic)
         dispatch({

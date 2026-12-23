@@ -17,6 +17,7 @@ import { Markdown } from "@/components/ui/markdown";
 import { SummaryCard } from "@/components/ui/summary-card";
 import { Surface } from "@/components/ui/surface";
 import { ActivityFeed } from "@/components/workspace/activity-feed";
+import { acceptancesInProgress, requestsToAnswer } from "@/lib/assignment-requests";
 import { projectStatuses } from "@/lib/navigation";
 import { getProjectStatusTone, getTaskStatusTone } from "@/lib/presentation";
 import { filterMineOrAssigned, filterViewable } from "@/lib/visibility";
@@ -25,9 +26,9 @@ import { formatDate, formatRelativeDate, sortByUpdatedAt } from "@/lib/utils";
 
 export default function DashboardPage() {
   const { data, user, userRole, currentWorkspaceId, respondToAssignment } = useWorkHub();
-  const invitationRequests = (data.assignmentRequests || []).filter(
-    (r) => r.toId === user?.uid && r.status === "pending"
-  );
+  const requests = data.assignmentRequests || [];
+  const invitationRequests = requestsToAnswer(requests, user?.uid);
+  const waitingOnOwner = acceptancesInProgress(requests, user?.uid);
 
   const viewableProjects = filterMineOrAssigned(data.projects, user?.uid);
   const viewableTasks = filterMineOrAssigned(data.tasks, user?.uid);
@@ -112,6 +113,13 @@ export default function DashboardPage() {
               </div>
             ))}
           </div>
+        </Surface>
+      )}
+
+      {waitingOnOwner.length > 0 && (
+        <Surface className="p-4 text-sm text-[var(--muted)]">
+          You accepted {waitingOnOwner.map((r) => `"${r.itemName}"`).join(", ")}. Private items
+          appear here once their owner next opens Work Hub.
         </Surface>
       )}
 
