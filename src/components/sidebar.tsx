@@ -19,6 +19,8 @@ import { requestsToAnswer } from "@/lib/assignment-requests";
 import { appNavigation } from "@/lib/navigation";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { cn } from "@/lib/utils";
+import { switchWorkspace } from "@/lib/workspaces";
+import { Select } from "@/components/ui/select";
 
 const iconMap = {
   dashboard: DashboardIcon,
@@ -39,10 +41,8 @@ type SidebarProps = {
 
 export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
   const pathname = usePathname();
-  const { data, userRole, user } = useWorkHub();
+  const { data, user, workspaces, currentWorkspaceId } = useWorkHub();
   const pendingCount = requestsToAnswer(data.assignmentRequests || [], user?.uid).length;
-
-  const filteredNavigation = appNavigation;
 
   return (
     <aside
@@ -53,7 +53,7 @@ export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
           : "w-72 border-r border-[var(--line)] bg-[color-mix(in_srgb,var(--surface)_78%,white)] p-5",
       )}
     >
-      <Link href="/" className="flex items-center gap-3 rounded-3xl px-2 py-3">
+      <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-3 rounded-3xl px-2 py-3">
         <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[20px] bg-transparent text-[var(--accent-foreground)]">
           <Image src="/logo.png" alt="Work Hub Logo" width={64} height={64} className="max-h-full max-w-full object-contain" />
         </span>
@@ -62,13 +62,36 @@ export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
             {data.name || "Work Hub"}
           </span>
           <span className="block text-sm text-[var(--muted)]">
-            {data.name ? "Workspace" : "Personal operating space"}
+            Workspace
           </span>
         </span>
       </Link>
 
-      <nav className="mt-10 flex flex-1 flex-col gap-2.5">
-        {filteredNavigation.map((item) => {
+      {user && workspaces.some((workspace) => workspace.id !== currentWorkspaceId) && (
+        <label className="mt-4 block px-2 text-xs font-medium text-[var(--muted)]">
+          Switch workspace
+          <Select
+            className="mt-1"
+            value={currentWorkspaceId ?? ""}
+            onChange={(event) => {
+              void switchWorkspace(user.uid, event.target.value);
+              onNavigate?.();
+            }}
+          >
+            {!workspaces.some(({ id }) => id === currentWorkspaceId) && (
+              <option value={currentWorkspaceId ?? ""}>Choose a workspace</option>
+            )}
+            {workspaces.map((workspace) => (
+              <option key={workspace.id} value={workspace.id}>
+                {workspace.name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
+
+      <nav className="mt-8 flex flex-1 flex-col gap-2.5">
+        {appNavigation.map((item) => {
           const Icon = iconMap[item.icon as keyof typeof iconMap];
           const active = pathname === item.href;
 
@@ -106,15 +129,6 @@ export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
           );
         })}
       </nav>
-
-      <div className="rounded-[28px] border border-[var(--line)] bg-[linear-gradient(180deg,color-mix(in_srgb,var(--surface-strong)_85%,white),var(--surface-strong))] p-5">
-        <p className="text-sm font-semibold tracking-[-0.01em] text-[var(--foreground)]">
-          Keep it simple
-        </p>
-        <p className="mt-2 text-sm leading-7 text-[var(--muted)]">
-          Focused systems work best when the next step is obvious and close at hand.
-        </p>
-      </div>
     </aside>
   );
 }

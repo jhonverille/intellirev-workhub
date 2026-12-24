@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { STORAGE_KEY, defaultWorkspaceData } from "@/lib/default-data";
+import { STORAGE_KEY } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { renderWithProvider, signInWithWorkspace } from "@/test/test-utils";
 
@@ -40,7 +41,7 @@ describe("WorkHubProvider", () => {
     // local cache and the remote workspace empty to isolate the write path.
     window.localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ ...defaultWorkspaceData, tasks: [] }),
+      JSON.stringify({ ...sampleWorkspaceData, tasks: [] }),
     );
     signInWithWorkspace({ tasks: [] });
 

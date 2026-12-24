@@ -2,7 +2,8 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { TopNav } from "@/components/top-nav";
-import { STORAGE_KEY, defaultWorkspaceData } from "@/lib/default-data";
+import { STORAGE_KEY } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import { renderWithProvider, signInWithWorkspace } from "@/test/test-utils";
 
 const pushSpy = vi.fn();
@@ -15,7 +16,7 @@ vi.mock("next/navigation", () => ({
 describe("TopNav", () => {
   it("toggles theme and persists the preference", async () => {
     signInWithWorkspace({
-      settings: { ...defaultWorkspaceData.settings, theme: "light" },
+      settings: { ...sampleWorkspaceData.settings, theme: "light" },
     });
     const user = userEvent.setup();
 

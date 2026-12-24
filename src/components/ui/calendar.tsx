@@ -15,7 +15,7 @@ import {
   subMonths,
 } from "date-fns";
 import { ChevronRightIcon } from "@/components/icons";
-import { cn } from "@/lib/utils";
+import { cn, parseStoredDate } from "@/lib/utils";
 import type { Project, Task } from "@/lib/types";
 
 type CalendarProps = {
@@ -23,6 +23,12 @@ type CalendarProps = {
   projects: Project[];
   startWeekOnMonday?: boolean;
 };
+
+/** Due dates are plain days, so they must not shift with the reader's time zone. */
+function fallsOn(date: string | null, day: Date) {
+  const parsed = date ? parseStoredDate(date) : null;
+  return parsed !== null && isSameDay(parsed, day);
+}
 
 export function Calendar({
   tasks,
@@ -71,6 +77,7 @@ export function Calendar({
         <div className="flex items-center gap-1 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-1 shadow-sm">
           <button
             onClick={onPrevMonth}
+            aria-label="Previous month"
             className="rounded-xl p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)]"
           >
             <ChevronRightIcon className="h-4 w-4 rotate-180" />
@@ -83,6 +90,7 @@ export function Calendar({
           </button>
           <button
             onClick={onNextMonth}
+            aria-label="Next month"
             className="rounded-xl p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)]"
           >
             <ChevronRightIcon className="h-4 w-4" />
@@ -104,8 +112,8 @@ export function Calendar({
 
         <div className="grid grid-cols-7">
           {days.map((day, idx) => {
-            const dayTasks = tasks.filter((t) => t.dueDate && isSameDay(new Date(t.dueDate), day));
-            const dayProjects = projects.filter((p) => p.deadline && isSameDay(new Date(p.deadline), day));
+            const dayTasks = tasks.filter((t) => fallsOn(t.dueDate, day));
+            const dayProjects = projects.filter((p) => fallsOn(p.deadline, day));
             const isCurrentMonth = isSameMonth(day, monthStart);
             const isTodayDate = isToday(day);
 

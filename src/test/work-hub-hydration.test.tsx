@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { act, screen, waitFor } from "@testing-library/react";
-import { STORAGE_KEY, defaultWorkspaceData } from "@/lib/default-data";
+import { STORAGE_KEY } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import type { Task, WorkspaceData } from "@/lib/types";
 import { useWorkHub } from "@/lib/work-hub-store";
 import {
@@ -89,7 +90,7 @@ function seedLocalCache(overrides: Partial<WorkspaceData> = {}) {
   window.localStorage.setItem(
     STORAGE_KEY,
     JSON.stringify({
-      ...defaultWorkspaceData,
+      ...sampleWorkspaceData,
       ...emptyContent,
       id: TEST_WORKSPACE_ID,
       ...overrides,
@@ -98,7 +99,7 @@ function seedLocalCache(overrides: Partial<WorkspaceData> = {}) {
 }
 
 function seedPrivateDoc(tasks: Task[]) {
-  seedDoc(privateWorkspaceDocPath(), { ...defaultWorkspaceData, ...emptyContent, tasks });
+  seedDoc(privateWorkspaceDocPath(), { ...sampleWorkspaceData, ...emptyContent, tasks });
 }
 
 function privateTitles() {
@@ -195,7 +196,7 @@ describe("saving waits for hydration", () => {
       id: OTHER_WORKSPACE_ID,
       name: "Other",
       ownerId: "user-2",
-      members: {},
+      members: { [testUser.uid]: { uid: testUser.uid, role: "member" } },
       assignmentRequests: [],
     });
     seedDoc(`${otherItems}/theirs`, {

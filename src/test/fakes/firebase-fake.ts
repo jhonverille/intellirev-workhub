@@ -18,7 +18,9 @@ export type FakeSnapshot = {
   id: string;
 };
 
-export type FakeRef = { __ref: true; path: string };
+export type FakeRef = { __ref: true; path: string; filters?: FakeFilter[] };
+
+type FakeFilter = { field: string; op: "==" | "array-contains"; value: unknown };
 
 export type FakeQuerySnapshot = {
   docs: Array<{ id: string; data: () => DocData; exists: () => boolean }>;
@@ -29,9 +31,11 @@ export type FakeQuerySnapshot = {
 
 const docs = new Map<string, DocData>();
 const listeners = new Map<string, Set<SnapshotListener>>();
-const collectionListeners = new Map<string, Set<(snapshot: FakeQuerySnapshot) => void>>();
+const collectionListeners = new Map<string, Set<() => void>>();
 
 const heldPaths = new Set<string>();
+// Paths whose next writes are refused, as firestore.rules would.
+const deniedPaths = new Set<string>();
 // Writes per path. A sync bug shows up as a write count that never settles,
 // which is otherwise invisible until a test runs the heap out of memory.
 const writeCounts = new Map<string, number>();
@@ -46,6 +50,7 @@ export function resetFirestore() {
   collectionListeners.clear();
   pendingInitial.clear();
   heldPaths.clear();
+  deniedPaths.clear();
   writeCounts.clear();
   autoIdCounter = 0;
 }
@@ -102,6 +107,11 @@ export function emitInitialSnapshot(path: string) {
   waiting.forEach((listener) => listener(snapshotFor(path)));
 }
 
+/** Refuse writes to these paths the way the security rules do. */
+export function denyWrites(paths: string[]) {
+  paths.forEach((path) => deniedPaths.add(path));
+}
+
 // --- firestore doubles -----------------------------------------------------
 
 function snapshotFor(path: string): FakeSnapshot {
@@ -120,6 +130,14 @@ function snapshotFor(path: string): FakeSnapshot {
  * with something a person can act on instead.
  */
 const MAX_WRITES_PER_PATH = 200;
+
+function assertAllowed(path: string) {
+  if (deniedPaths.has(path)) {
+    throw Object.assign(new Error("Missing or insufficient permissions."), {
+      code: "permission-denied",
+    });
+  }
+}
 
 function recordWrite(path: string) {
   const next = (writeCounts.get(path) ?? 0) + 1;
@@ -143,10 +161,19 @@ function parentCollectionOf(path: string) {
   return parts.join("/");
 }
 
-function querySnapshotFor(path: string): FakeQuerySnapshot {
+function matches(data: DocData, filters: FakeFilter[]) {
+  return filters.every(({ field, op, value }) =>
+    op === "=="
+      ? data[field] === value
+      : Array.isArray(data[field]) && (data[field] as unknown[]).includes(value),
+  );
+}
+
+function querySnapshotFor(path: string, filters: FakeFilter[] = []): FakeQuerySnapshot {
   const prefix = `${path}/`;
   const docs = [...docs_entries()]
     .filter(([docPath]) => docPath.startsWith(prefix) && !docPath.slice(prefix.length).includes("/"))
+    .filter(([, data]) => matches(data, filters))
     .map(([docPath, data]) => ({
       id: docPath.slice(prefix.length),
       data: () => data,
@@ -169,10 +196,7 @@ function notify(path: string) {
   listeners.get(path)?.forEach((listener) => listener(snapshotFor(path)));
 
   // A document write is also a change to the collection holding it.
-  const parent = parentCollectionOf(path);
-  collectionListeners
-    .get(parent)
-    ?.forEach((listener) => listener(querySnapshotFor(parent)));
+  collectionListeners.get(parentCollectionOf(path))?.forEach((listener) => listener());
 }
 
 /**
@@ -204,6 +228,66 @@ function checked<T>(value: T): T {
 }
 
 const ARRAY_UNION = "__arrayUnion";
+const ARRAY_REMOVE = "__arrayRemove";
+const DELETE_FIELD = "__deleteField";
+
+type Sentinel = { [ARRAY_UNION]?: unknown[]; [ARRAY_REMOVE]?: unknown[]; [DELETE_FIELD]?: true };
+
+/** Applies field sentinels, and dotted paths such as `members.user-1`. */
+function applyPatch(current: DocData, patch: DocData): DocData {
+  const next: DocData = { ...current };
+  for (const [key, value] of Object.entries(patch)) {
+    const dot = key.indexOf(".");
+    if (dot > 0) {
+      const parent = key.slice(0, dot);
+      next[parent] = applyPatch((next[parent] as DocData) ?? {}, { [key.slice(dot + 1)]: value });
+      continue;
+    }
+
+    const sentinel = (value && typeof value === "object" ? value : {}) as Sentinel;
+    const existing = Array.isArray(next[key]) ? (next[key] as unknown[]) : [];
+    if (sentinel[ARRAY_UNION]) {
+      next[key] = [...existing, ...sentinel[ARRAY_UNION].filter((item) => !existing.includes(item))];
+    } else if (sentinel[ARRAY_REMOVE]) {
+      next[key] = existing.filter((item) => !sentinel[ARRAY_REMOVE]!.includes(item));
+    } else if (sentinel[DELETE_FIELD]) {
+      delete next[key];
+    } else {
+      next[key] = checked(value);
+    }
+  }
+  return next;
+}
+
+type FakeWrite = { path: string; next: () => DocData | undefined };
+
+/** All or nothing, like a batch: nothing is stored if any write is refused. */
+function commitWrites(writes: FakeWrite[]) {
+  writes.forEach(({ path }) => assertAllowed(path));
+  const results = writes.map(({ path, next }) => ({ path, data: next() }));
+  for (const { path, data } of results) {
+    if (data === undefined) docs.delete(path);
+    else docs.set(path, data);
+    if (data !== undefined) recordWrite(path);
+  }
+  results.forEach(({ path }) => notify(path));
+}
+
+const setWrite = (ref: FakeRef, data: DocData, options?: { merge?: boolean }): FakeWrite => ({
+  path: ref.path,
+  next: () => (options?.merge ? applyPatch(docs.get(ref.path) ?? {}, data) : (checked(data) as DocData)),
+});
+
+const updateWrite = (ref: FakeRef, patch: DocData): FakeWrite => ({
+  path: ref.path,
+  next: () => {
+    const current = docs.get(ref.path);
+    if (!current) throw new Error(`No document to update: ${ref.path}`);
+    return applyPatch(current, patch);
+  },
+});
+
+const deleteWrite = (ref: FakeRef): FakeWrite => ({ path: ref.path, next: () => undefined });
 
 export function createFirestoreMock() {
   return {
@@ -222,36 +306,31 @@ export function createFirestoreMock() {
 
     getDoc: async (ref: FakeRef) => snapshotFor(ref.path),
 
-    setDoc: async (ref: FakeRef, data: DocData, options?: { merge?: boolean }) => {
-      const clean = checked(data) as DocData;
-      const next = options?.merge
-        ? { ...(docs.get(ref.path) ?? {}), ...clean }
-        : clean;
-      docs.set(ref.path, next);
-      recordWrite(ref.path);
-      notify(ref.path);
-    },
+    getDocs: async (ref: FakeRef) => querySnapshotFor(ref.path, ref.filters),
 
-    updateDoc: async (ref: FakeRef, patch: DocData) => {
-      const current = docs.get(ref.path) ?? {};
-      const next = { ...current };
-      for (const [key, value] of Object.entries(patch)) {
-        const sentinel = value as { [ARRAY_UNION]?: unknown[] } | null;
-        if (sentinel && typeof sentinel === "object" && ARRAY_UNION in sentinel) {
-          const existing = Array.isArray(current[key]) ? (current[key] as unknown[]) : [];
-          next[key] = [...existing, ...(sentinel[ARRAY_UNION] as unknown[])];
-        } else {
-          next[key] = checked(value);
-        }
-      }
-      docs.set(ref.path, next);
-      recordWrite(ref.path);
-      notify(ref.path);
-    },
+    query: (ref: FakeRef, ...filters: Array<FakeFilter | null>): FakeRef => ({
+      ...ref,
+      filters: filters.filter((filter): filter is FakeFilter => filter !== null),
+    }),
+    where: (field: string, op: FakeFilter["op"], value: unknown): FakeFilter => ({ field, op, value }),
+    // Ordering and limits do not matter to any test yet.
+    orderBy: () => null,
+    limit: () => null,
 
-    deleteDoc: async (ref: FakeRef) => {
-      docs.delete(ref.path);
-      notify(ref.path);
+    setDoc: async (ref: FakeRef, data: DocData, options?: { merge?: boolean }) =>
+      commitWrites([setWrite(ref, data, options)]),
+    updateDoc: async (ref: FakeRef, patch: DocData) => commitWrites([updateWrite(ref, patch)]),
+    deleteDoc: async (ref: FakeRef) => commitWrites([deleteWrite(ref)]),
+
+    writeBatch: () => {
+      const writes: FakeWrite[] = [];
+      return {
+        set: (ref: FakeRef, data: DocData, options?: { merge?: boolean }) =>
+          void writes.push(setWrite(ref, data, options)),
+        update: (ref: FakeRef, patch: DocData) => void writes.push(updateWrite(ref, patch)),
+        delete: (ref: FakeRef) => void writes.push(deleteWrite(ref)),
+        commit: async () => commitWrites(writes),
+      };
     },
 
     addDoc: async (ref: FakeRef, data: DocData) => {
@@ -262,21 +341,33 @@ export function createFirestoreMock() {
     },
 
     arrayUnion: (...items: unknown[]) => ({ [ARRAY_UNION]: items }),
+    arrayRemove: (...items: unknown[]) => ({ [ARRAY_REMOVE]: items }),
+    deleteField: () => ({ [DELETE_FIELD]: true }),
 
     // The store also passes an error callback; these fakes never error, so it is
     // accepted positionally and ignored.
     onSnapshot: (ref: FakeRef, next: SnapshotListener) => {
       if (isCollectionPath(ref.path)) {
-        const collectionNext = next as unknown as (snapshot: FakeQuerySnapshot) => void;
-        const set =
-          collectionListeners.get(ref.path) ?? new Set<(snapshot: FakeQuerySnapshot) => void>();
+        const deliver = next as unknown as (snapshot: FakeQuerySnapshot) => void;
+        // Like the real SDK, say nothing when a change leaves this query's
+        // results as they were.
+        let delivered: Map<string, DocData> | null = null;
+        const collectionNext = () => {
+          const snapshot = querySnapshotFor(ref.path, ref.filters);
+          const results = new Map(snapshot.docs.map((doc) => [doc.id, doc.data()]));
+          const isSame =
+            delivered?.size === results.size &&
+            [...results].every(([id, data]) => delivered?.get(id) === data);
+          if (isSame) return;
+          delivered = results;
+          deliver(snapshot);
+        };
+        const set = collectionListeners.get(ref.path) ?? new Set<() => void>();
         set.add(collectionNext);
         collectionListeners.set(ref.path, set);
 
         queueMicrotask(() => {
-          if (collectionListeners.get(ref.path)?.has(collectionNext)) {
-            collectionNext(querySnapshotFor(ref.path));
-          }
+          if (collectionListeners.get(ref.path)?.has(collectionNext)) collectionNext();
         });
 
         return () => {

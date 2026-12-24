@@ -11,8 +11,8 @@ export default function CalendarPage() {
     <div className="space-y-8">
       <SectionHeader
         eyebrow="Timeline"
-        title="Schedule your success"
-        description="A bird's-eye view of your upcoming deadlines and tasks. Hover over a day to see your planned momentum."
+        title="Calendar"
+        description="Task due dates and project deadlines, month by month."
       />
 
       <Calendar 

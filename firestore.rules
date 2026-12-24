@@ -18,15 +18,49 @@ service cloud.firestore {
       return signedIn() && request.auth.uid in workspaceData(workspaceId).members.keys();
     }
 
-    // Fields that decide who may do what. Only the owner may change them, so
-    // ordinary data sync (tasks, notes, settings, ...) can never escalate a
-    // member to owner or evict anyone.
+    function isWorkspaceOwner(workspaceId) {
+      return signedIn() && request.auth.uid == workspaceData(workspaceId).ownerId;
+    }
+
+    // Fields that decide who may do what, plus the workspace name. Only the
+    // owner may change them, so ordinary data sync (tasks, notes, settings, ...)
+    // can never escalate a member to owner or evict anyone.
     function protectedWorkspaceFields() {
-      return ['members', 'ownerId', 'id', 'createdAt', 'schemaVersion'];
+      return ['members', 'ownerId', 'id', 'createdAt', 'schemaVersion', 'name'];
     }
 
     function changedKeys() {
       return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // Who may edit, bin, restore or permanently delete an item: its owner, or
+    // for items that are not private, also the workspace owner. An item with no
+    // owner (from older versions) can be managed by anyone.
+    // Mirrored by canManage() in src/lib/visibility.ts.
+    function managesItem(workspaceId, item) {
+      return item.get('ownerId', '') == request.auth.uid
+        || (item.get('visibility', 'public') != 'private'
+            && (item.get('ownerId', '') == '' || isWorkspaceOwner(workspaceId)));
+    }
+
+    function keepsItemOwner() {
+      return resource.data.get('ownerId', '') in ['', request.resource.data.get('ownerId', '')];
+    }
+
+    // People assigned to an item may move it along and comment, nothing else.
+    function contributesAsAssignee() {
+      return request.auth.uid in resource.data.get('assigneeIds', [])
+        && changedKeys().hasOnly(['status', 'completed', 'updates', 'updatedAt']);
+    }
+
+    // Accepting an assignment on an item everyone can see: a member adds
+    // themself to the assignees and changes nothing else.
+    function assignsThemself() {
+      let before = resource.data.get('assigneeIds', []).toSet();
+      let after = request.resource.data.get('assigneeIds', []).toSet();
+      return resource.data.get('visibility', 'public') != 'private'
+        && changedKeys().hasOnly(['assigneeIds'])
+        && after == before.union([request.auth.uid].toSet());
     }
 
     // ---------------------------------------------------------------------
@@ -45,24 +79,39 @@ service cloud.firestore {
 
       // A member joins by adding exactly their own entry, as a plain member,
       // and naming the invite that authorises it. The invite is verified here
-      // rather than in the client, which anyone can bypass.
+      // rather than in the client, which anyone can bypass. The same write has
+      // to use the invite up, so one link admits one person.
       function joiningViaInvite() {
         let uid = request.auth.uid;
         let newMember = request.resource.data.members[uid];
-        let inviteId = newMember.inviteId;
-        let invitePath = /databases/$(database)/documents/invites/$(inviteId);
+        let invitePath = /databases/$(database)/documents/invites/$(newMember.inviteId);
+        let invite = get(invitePath).data;
+        let inviteAfter = getAfter(invitePath).data;
 
         return !(uid in resource.data.members.keys())
           && changedKeys().hasOnly(['members'])
           && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([uid])
           && newMember.uid == uid
           && newMember.role == 'member'
-          && exists(invitePath)
-          && get(invitePath).data.status == 'active'
+          && invite.status == 'active'
+          && invite.expiresAt > request.time
+          && inviteAfter.status == 'used'
+          && inviteAfter.usedBy == uid
           // Also rejects invites re-pointed at this workspace before invite
           // updates were restricted.
-          && get(invitePath).data.createdBy == resource.data.ownerId
-          && get(invitePath).data.workspaceId == workspaceId;
+          && invite.createdBy == resource.data.ownerId
+          && invite.workspaceId == workspaceId;
+      }
+
+      // A member may remove exactly themself. The owner cannot leave, or the
+      // workspace would have nobody able to manage it.
+      function leaving() {
+        let uid = request.auth.uid;
+        return uid != resource.data.ownerId
+          && uid in resource.data.members.keys()
+          && !(uid in request.resource.data.members.keys())
+          && changedKeys().hasOnly(['members'])
+          && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([uid]);
       }
 
       function isOwner() {
@@ -84,25 +133,61 @@ service cloud.firestore {
 
       // The owner may change anything, including membership. Everyone else may
       // only sync workspace content, and only if already a member — or add
-      // themselves once, against a valid invite.
-      allow update: if signedIn() && (isOwner() || memberDataUpdate() || joiningViaInvite());
+      // themselves once, against a valid invite, or remove themselves.
+      allow update: if signedIn()
+        && (isOwner() || memberDataUpdate() || leaving() || joiningViaInvite());
 
       allow delete: if isOwner();
 
       // Shared content: one document per task, project, note or link, so two
-      // members editing different items never write the same document. Any
-      // member may write any item, which is the access the app already had
-      // when everything lived in one document.
+      // members editing different items never write the same document. Every
+      // member can read all of it, so items shared with specific people only
+      // belong in private_items below. Older versions kept those here too; each
+      // owner's client moves its own, and until then they stay readable here.
       match /items/{itemId} {
         allow read: if isWorkspaceMember(workspaceId);
-        allow create, update, delete: if isWorkspaceMember(workspaceId);
+        // The workspace owner may create items for others to restore a backup.
+        allow create: if isWorkspaceMember(workspaceId)
+          && (request.resource.data.get('ownerId', '') in ['', request.auth.uid]
+              || isWorkspaceOwner(workspaceId)
+              || (request.resource.data.visibility == 'private'
+                  && request.auth.uid in request.resource.data.assigneeIds));
+        allow update: if isWorkspaceMember(workspaceId)
+          && keepsItemOwner()
+          && (managesItem(workspaceId, resource.data)
+              || contributesAsAssignee()
+              || assignsThemself());
+        allow delete: if isWorkspaceMember(workspaceId)
+          && managesItem(workspaceId, resource.data);
+      }
+
+      // Private items shared with specific people. Only the item's owner and
+      // the people assigned to it can read one, not even the workspace owner.
+      // A query must ask for exactly one of those two groups to be allowed.
+      match /private_items/{itemId} {
+        allow read: if isWorkspaceMember(workspaceId)
+          && (resource.data.ownerId == request.auth.uid
+              || request.auth.uid in resource.data.assigneeIds);
+        allow create: if isWorkspaceMember(workspaceId)
+          && request.resource.data.visibility == 'private'
+          && (request.resource.data.ownerId == request.auth.uid
+              || request.auth.uid in request.resource.data.assigneeIds);
+        allow update: if isWorkspaceMember(workspaceId)
+          && keepsItemOwner()
+          && (resource.data.ownerId == request.auth.uid || contributesAsAssignee());
+        allow delete: if isWorkspaceMember(workspaceId)
+          && resource.data.ownerId == request.auth.uid;
       }
 
       // Assignment requests, one document each. The sender creates it; either
       // side can clear it by answering or withdrawing. Nothing edits one in
       // place, so an answered request cannot be rewritten into another state.
+      // Only the two people involved can read one: it names the item, which may
+      // be private.
       match /requests/{requestId} {
-        allow read: if isWorkspaceMember(workspaceId);
+        allow read: if isWorkspaceMember(workspaceId)
+          && (resource.data.fromId == request.auth.uid
+              || resource.data.toId == request.auth.uid);
         allow create: if isWorkspaceMember(workspaceId)
           && request.resource.data.fromId == request.auth.uid;
         allow delete: if isWorkspaceMember(workspaceId)
@@ -135,22 +220,39 @@ service cloud.firestore {
 
     match /invites/{inviteId} {
       // `get` only: an invitee opens a link and reads that one doc. Allowing
-      // `list` would let any signed-in user enumerate every invite in the app.
+      // `list` freely would let any signed-in user enumerate every invite in
+      // the app, so it is limited to the ones they created.
       allow get: if signedIn();
-      allow list: if false;
+      allow list: if signedIn() && resource.data.createdBy == request.auth.uid;
 
       // Only a workspace owner can mint an invite for that workspace. Without
       // this, anyone could forge an invite for a workspace id and walk in.
       allow create: if signedIn()
         && request.auth.uid == request.resource.data.createdBy
-        && workspaceData(request.resource.data.workspaceId).ownerId == request.auth.uid;
+        && workspaceData(request.resource.data.workspaceId).ownerId == request.auth.uid
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt < request.time + duration.value(8, 'd');
 
-      // Only `status` may change. The create rule checks that the creator owns
+      // Using an invite up: only by the person joining with it, in the same
+      // write that makes them a member.
+      function usingInvite() {
+        let workspacePath = /databases/$(database)/documents/workspaces/$(resource.data.workspaceId);
+        return resource.data.status == 'active'
+          && changedKeys().hasOnly(['status', 'usedBy'])
+          && request.resource.data.status == 'used'
+          && request.resource.data.usedBy == request.auth.uid
+          && request.auth.uid in getAfter(workspacePath).data.members.keys();
+      }
+
+      // For the creator, only `status` may change. The create rule checks that the creator owns
       // the workspace; letting `workspaceId` change afterwards would let anyone
       // mint an invite for their own workspace and re-point it at another.
+      // They may only cancel: a used or cancelled link must not work again.
       allow update: if signedIn()
-        && request.auth.uid == resource.data.createdBy
-        && changedKeys().hasOnly(['status']);
+        && ((request.auth.uid == resource.data.createdBy
+             && changedKeys().hasOnly(['status'])
+             && request.resource.data.status == 'revoked')
+            || usingInvite());
 
       allow delete: if signedIn() && request.auth.uid == resource.data.createdBy;
     }

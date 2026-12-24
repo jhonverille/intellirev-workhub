@@ -2,8 +2,10 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -11,9 +13,10 @@ import {
   type ReactNode,
 } from "react";
 import {
-  defaultWorkspaceData,
+  emptyWorkspaceData,
   normalizeWorkspaceData,
   STORAGE_KEY,
+  UNSAVED_KEY,
 } from "@/lib/default-data";
 import type {
   AssignmentRequest,
@@ -33,19 +36,33 @@ import type {
 } from "@/lib/types";
 import { makeAcceptance, nextAcceptanceSteps } from "@/lib/assignment-requests";
 import { makeId } from "@/lib/utils";
-import { canEmptyFromTrash } from "@/lib/visibility";
 import {
+  canContribute,
+  canEmptyFromTrash,
+  canManage,
+  canView,
+  viewableWorkspace,
+  type VisibilityScoped,
+} from "@/lib/visibility";
+import { createWorkspace, loadWorkspaceSummaries, type WorkspaceSummary } from "@/lib/workspaces";
+import {
+  allRemoteItems,
+  changedFields,
   combineById,
   combineCollections,
-  diffItems,
   fromStoredItems,
   isOwnerOnly,
   ITEMS_COLLECTION,
   ITEMS_SCHEMA_VERSION,
+  planItemWrites,
+  PRIVATE_ITEMS_COLLECTION,
   REQUESTS_COLLECTION,
   resolveSharing,
   sameItem,
   toStoredItems,
+  withStoredUpdates,
+  type ItemWrite,
+  type RemoteItems,
   type StoredItem,
 } from "@/lib/workspace-items";
 import { auth, db, googleProvider } from "./firebase";
@@ -59,87 +76,107 @@ import {
   GoogleAuthProvider,
   type User,
 } from "firebase/auth";
-import { doc, deleteDoc, onSnapshot, setDoc, getDoc, updateDoc, arrayUnion, collection, addDoc } from "firebase/firestore";
+import {
+  addDoc,
+  arrayUnion,
+  collection,
+  deleteDoc,
+  deleteField,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type FirestoreError,
+  type Query,
+} from "firebase/firestore";
+
+export type ItemType = keyof WorkspaceData["trash"];
+type AnyItem = Task | Project | Note | QuickLink;
+type ItemRef = { type: ItemType; id: string };
+type Deletion = { type: ItemType; ids: string[] };
 
 type WorkspaceContextValue = {
   data: WorkspaceData;
   initialized: boolean;
   storageError: string | null;
   resolvedTheme: "light" | "dark";
-  searchQuery: string;
-  setSearchQuery: (value: string) => void;
   createTask: (draft: TaskDraft) => void;
   updateTask: (id: string, draft: TaskDraft) => void;
-  deleteTask: (id: string) => void;
-  deleteTasks: (ids: string[]) => void;
   toggleTaskCompletion: (id: string) => void;
   createProject: (draft: ProjectDraft) => void;
   updateProject: (id: string, draft: ProjectDraft) => void;
-  deleteProject: (id: string) => void;
-  deleteProjects: (ids: string[]) => void;
   createNote: (draft: NoteDraft) => void;
   updateNote: (id: string, draft: NoteDraft) => void;
-  deleteNote: (id: string) => void;
-  deleteNotes: (ids: string[]) => void;
   createLink: (draft: QuickLinkDraft) => void;
   updateLink: (id: string, draft: QuickLinkDraft) => void;
-  deleteLink: (id: string) => void;
-  deleteLinks: (ids: string[]) => void;
   requestAssignment: (itemId: string, itemType: "project" | "task", itemName: string, toId: string) => void;
   respondToAssignment: (requestId: string, status: "accepted" | "declined") => void;
-  restoreItem: (type: keyof WorkspaceData["trash"], id: string) => void;
-  permanentDeleteItem: (type: keyof WorkspaceData["trash"], id: string) => void;
+  /** Moves items to the trash, leaving out any this member may not delete. */
+  deleteItems: (type: ItemType, ids: string[]) => void;
+  restoreItem: (type: ItemType, id: string) => void;
+  permanentDeleteItem: (type: ItemType, id: string) => void;
   emptyTrash: () => void;
   undoLastDeletion: () => void;
-  lastDeletedItem: { type: keyof WorkspaceData["trash"]; id: string } | null;
-  setLastDeletedItem: (item: { type: keyof WorkspaceData["trash"]; id: string } | null) => void;
+  lastDeletion: Deletion | null;
+  clearLastDeletion: () => void;
+  /** May edit, delete or restore the item. */
+  canManageItem: (item: VisibilityScoped) => boolean;
+  /** May change the item's status and comment on it. */
+  canContributeTo: (item: VisibilityScoped) => boolean;
+  /** An item to show in full once its page is open, chosen from search. */
+  openItem: ItemRef | null;
+  setOpenItem: (item: ItemRef | null) => void;
   updateSettings: (settings: WorkspaceSettings) => void;
   setTheme: (theme: ThemePreference) => void;
-  replaceData: (data: WorkspaceData) => void;
+  importData: (data: WorkspaceData) => void;
   user: User | null;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   isSyncing: boolean;
+  isOnline: boolean;
+  saveError: string | null;
+  clearSaveError: () => void;
   isAuthenticating: boolean;
   authError: string | null;
   clearAuthError: () => void;
   currentWorkspaceId: string | null;
+  /** Every workspace this member can open. */
+  workspaces: WorkspaceSummary[];
   workspaceLoadError: string | null;
   userRole: Role;
 };
 
 type State = {
   data: WorkspaceData;
-  searchQuery: string;
 };
 
 type Action =
   | { type: "replace"; payload: WorkspaceData }
-  | { type: "set-search"; payload: string }
   | { type: "upsert-task"; payload: Task }
-  | { type: "delete-task"; payload: string }
-  | { type: "delete-tasks"; payload: string[] }
   | { type: "toggle-task"; payload: string }
   | { type: "upsert-project"; payload: Project }
-  | { type: "delete-project"; payload: string }
-  | { type: "delete-projects"; payload: string[] }
   | { type: "upsert-note"; payload: Note }
-  | { type: "delete-note"; payload: string }
-  | { type: "delete-notes"; payload: string[] }
   | { type: "upsert-link"; payload: QuickLink }
-  | { type: "delete-link"; payload: string }
-  | { type: "delete-links"; payload: string[] }
   | { type: "send-assignment-request"; payload: AssignmentRequest }
   | { type: "respond-to-assignment-request"; payload: { requestId: string; status: "accepted" | "declined" } }
-  | { type: "restore-item"; payload: { type: keyof WorkspaceData["trash"]; id: string } }
-  | {
-      type: "permanent-delete";
-      payload: { type: keyof WorkspaceData["trash"]; id: string };
-    }
+  | { type: "delete-items"; payload: Deletion }
+  | { type: "restore-items"; payload: Deletion }
+  | { type: "permanent-delete"; payload: ItemRef }
   | { type: "add-assignee"; payload: { itemType: "project" | "task"; itemId: string; userId: string } }
   | { type: "remove-requests"; payload: string[] }
   | { type: "empty-trash"; payload: string | undefined }
   | { type: "update-settings"; payload: WorkspaceSettings };
+
+const ENTITY_TYPES: Record<ItemType, ActivityEvent["entityType"]> = {
+  tasks: "task",
+  projects: "project",
+  notes: "note",
+  links: "link",
+};
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
@@ -153,12 +190,16 @@ function upsertById<T extends { id: string }>(items: T[], nextItem: T) {
   return items.map((item) => (item.id === nextItem.id ? nextItem : item));
 }
 
+/** Marks when items were deleted or restored; the trash shows and sorts by it. */
+function touch(items: AnyItem[]): AnyItem[] {
+  const updatedAt = new Date().toISOString();
+  return items.map((item) => ({ ...item, updatedAt }));
+}
+
 function workspaceReducer(state: State, action: Action): State {
   switch (action.type) {
     case "replace":
       return { ...state, data: action.payload };
-    case "set-search":
-      return { ...state, searchQuery: action.payload };
     case "upsert-task":
       return {
         ...state,
@@ -208,146 +249,38 @@ function workspaceReducer(state: State, action: Action): State {
           links: upsertById(state.data.links, action.payload),
         },
       };
-    case "delete-task": {
-      const task = state.data.tasks.find((t) => t.id === action.payload);
-      if (!task) return state;
+    case "delete-items": {
+      const { type, ids } = action.payload;
+      const items = state.data[type] as AnyItem[];
       return {
         ...state,
         data: {
           ...state.data,
-          tasks: state.data.tasks.filter((t) => t.id !== action.payload),
+          [type]: items.filter((item) => !ids.includes(item.id)),
           trash: {
             ...state.data.trash,
-            tasks: [task, ...state.data.trash.tasks],
+            [type]: [
+              ...touch(items.filter((item) => ids.includes(item.id))),
+              ...state.data.trash[type],
+            ],
           },
         },
       };
     }
-    case "delete-project": {
-      const project = state.data.projects.find((p) => p.id === action.payload);
-      if (!project) return state;
+    case "restore-items": {
+      const { type, ids } = action.payload;
+      const binned = state.data.trash[type] as AnyItem[];
       return {
         ...state,
         data: {
           ...state.data,
-          projects: state.data.projects.filter((p) => p.id !== action.payload),
+          [type]: [
+            ...touch(binned.filter((item) => ids.includes(item.id))),
+            ...state.data[type],
+          ],
           trash: {
             ...state.data.trash,
-            projects: [project, ...state.data.trash.projects],
-          },
-          // Keep tasks project affinity for now so they are restored correctly
-          // but they won't show up in any project lists because the project is "gone"
-        },
-      };
-    }
-    case "delete-note": {
-      const note = state.data.notes.find((n) => n.id === action.payload);
-      if (!note) return state;
-      return {
-        ...state,
-        data: {
-          ...state.data,
-          notes: state.data.notes.filter((n) => n.id !== action.payload),
-          trash: {
-            ...state.data.trash,
-            notes: [note, ...state.data.trash.notes],
-          },
-        },
-      };
-    }
-    case "delete-link": {
-      const link = state.data.links.find((l) => l.id === action.payload);
-      if (!link) return state;
-      return {
-        ...state,
-        data: {
-          ...state.data,
-          links: state.data.links.filter((l) => l.id !== action.payload),
-          trash: {
-            ...state.data.trash,
-            links: [link, ...state.data.trash.links],
-          },
-        },
-      };
-    }
-    case "delete-tasks": {
-      const ids = action.payload;
-      const tasksToDelete = state.data.tasks.filter((t) => ids.includes(t.id));
-      if (tasksToDelete.length === 0) return state;
-      return {
-        ...state,
-        data: {
-          ...state.data,
-          tasks: state.data.tasks.filter((t) => !ids.includes(t.id)),
-          trash: {
-            ...state.data.trash,
-            tasks: [...tasksToDelete, ...state.data.trash.tasks],
-          },
-        },
-      };
-    }
-    case "delete-projects": {
-      const ids = action.payload;
-      const projectsToDelete = state.data.projects.filter((p) => ids.includes(p.id));
-      if (projectsToDelete.length === 0) return state;
-      return {
-        ...state,
-        data: {
-          ...state.data,
-          projects: state.data.projects.filter((p) => !ids.includes(p.id)),
-          trash: {
-            ...state.data.trash,
-            projects: [...projectsToDelete, ...state.data.trash.projects],
-          },
-        },
-      };
-    }
-    case "delete-notes": {
-      const ids = action.payload;
-      const notesToDelete = state.data.notes.filter((n) => ids.includes(n.id));
-      if (notesToDelete.length === 0) return state;
-      return {
-        ...state,
-        data: {
-          ...state.data,
-          notes: state.data.notes.filter((n) => !ids.includes(n.id)),
-          trash: {
-            ...state.data.trash,
-            notes: [...notesToDelete, ...state.data.trash.notes],
-          },
-        },
-      };
-    }
-    case "delete-links": {
-      const ids = action.payload;
-      const linksToDelete = state.data.links.filter((l) => ids.includes(l.id));
-      if (linksToDelete.length === 0) return state;
-      return {
-        ...state,
-        data: {
-          ...state.data,
-          links: state.data.links.filter((l) => !ids.includes(l.id)),
-          trash: {
-            ...state.data.trash,
-            links: [...linksToDelete, ...state.data.trash.links],
-          },
-        },
-      };
-    }
-    case "restore-item": {
-      const { type, id } = action.payload;
-      const binned = state.data.trash[type] as (Task | Project | Note | QuickLink)[];
-      const item = binned.find((i) => i.id === id);
-      if (!item) return state;
-
-      return {
-        ...state,
-        data: {
-          ...state.data,
-          [type]: [item, ...(state.data[type] as (Task | Project | Note | QuickLink)[])],
-          trash: {
-            ...state.data.trash,
-            [type]: (state.data.trash[type] as (Task | Project | Note | QuickLink)[]).filter((i) => i.id !== id),
+            [type]: binned.filter((item) => !ids.includes(item.id)),
           },
         },
       };
@@ -360,7 +293,7 @@ function workspaceReducer(state: State, action: Action): State {
           ...state.data,
           trash: {
             ...state.data.trash,
-            [type]: (state.data.trash[type] as (Task | Project | Note | QuickLink)[]).filter((i) => i.id !== id),
+            [type]: (state.data.trash[type] as AnyItem[]).filter((item) => item.id !== id),
           },
         },
       };
@@ -423,7 +356,6 @@ function workspaceReducer(state: State, action: Action): State {
           r.status === "pending"
       );
       if (isDuplicate) {
-        console.log("[WorkHub] Duplicate assignment request already pending — skipped.");
         return state;
       }
       return {
@@ -442,44 +374,19 @@ function workspaceReducer(state: State, action: Action): State {
       const request = state.data.assignmentRequests?.find((r) => r.id === requestId);
       if (!request) return state;
 
-      const updatedProjects =
-        status === "accepted" && request.itemType === "project"
-          ? (() => {
-              const exists = state.data.projects.some((p) => p.id === request.itemId);
-              if (!exists) {
-                console.warn(`[WorkHub] Project ${request.itemId} no longer exists for request ${requestId}`);
-                return state.data.projects;
-              }
-              return state.data.projects.map((p) =>
-                p.id === request.itemId
-                  ? { ...p, assigneeIds: [...new Set([...p.assigneeIds, request.toId])] }
-                  : p
-              );
-            })()
-          : state.data.projects;
-
-      const updatedTasks =
-        status === "accepted" && request.itemType === "task"
-          ? (() => {
-              const exists = state.data.tasks.some((t) => t.id === request.itemId);
-              if (!exists) {
-                console.warn(`[WorkHub] Task ${request.itemId} no longer exists for request ${requestId}`);
-                return state.data.tasks;
-              }
-              return state.data.tasks.map((t) =>
-                t.id === request.itemId
-                  ? { ...t, assigneeIds: [...new Set([...t.assigneeIds, request.toId])] }
-                  : t
-              );
-            })()
-          : state.data.tasks;
+      const accept = <T extends { id: string; assigneeIds: string[] }>(items: T[]) =>
+        items.map((item) =>
+          status === "accepted" && item.id === request.itemId
+            ? { ...item, assigneeIds: [...new Set([...item.assigneeIds, request.toId])] }
+            : item,
+        );
 
       return {
         ...state,
         data: {
           ...state.data,
-          projects: updatedProjects,
-          tasks: updatedTasks,
+          projects: request.itemType === "project" ? accept(state.data.projects) : state.data.projects,
+          tasks: request.itemType === "task" ? accept(state.data.tasks) : state.data.tasks,
           assignmentRequests: state.data.assignmentRequests?.filter((r) => r.id !== requestId),
         },
       };
@@ -514,11 +421,59 @@ function stableHash(value: unknown): string {
 }
 
 /**
- * Membership and workspace identity are owner-only in firestore.rules. Ordinary
- * data sync must not carry them: a member copy can be one snapshot behind, and
- * echoing a stale members map would either be rejected by the rules or (before
- * them) silently revert someone who just joined.
+ * Restoring a backup. Items in the file come back as they were. Items made since
+ * go to the trash rather than disappearing, and other people's private items are
+ * neither added nor touched. Who owns and belongs to the workspace never comes
+ * from the file.
  */
+function mergeImportedData(imported: unknown, current: WorkspaceData, userId: string): WorkspaceData {
+  const file = normalizeWorkspaceData(imported);
+  const usable = (item: AnyItem) => item.visibility !== "private" || item.ownerId === userId;
+
+  const restore = <T extends AnyItem>(
+    active: T[],
+    binned: T[],
+    currentActive: T[],
+    currentBinned: T[],
+  ) => {
+    const claim = (item: T): T => ({ ...item, ownerId: item.ownerId ?? userId });
+    const nextActive = active.filter(usable).map(claim);
+    const nextBinned = binned.filter(usable).map(claim);
+    const inFile = new Set([...nextActive, ...nextBinned].map((item) => item.id));
+    const others = (item: T) => !inFile.has(item.id);
+    const mayBin = (item: T) => canManage(item, userId, true);
+
+    return {
+      active: [...nextActive, ...currentActive.filter((item) => others(item) && !mayBin(item))],
+      binned: [
+        ...(touch(currentActive.filter((item) => others(item) && mayBin(item))) as T[]),
+        ...nextBinned,
+        ...currentBinned.filter(others),
+      ],
+    };
+  };
+
+  const tasks = restore(file.tasks, file.trash.tasks, current.tasks, current.trash.tasks);
+  const projects = restore(file.projects, file.trash.projects, current.projects, current.trash.projects);
+  const notes = restore(file.notes, file.trash.notes, current.notes, current.trash.notes);
+  const links = restore(file.links, file.trash.links, current.links, current.trash.links);
+
+  return {
+    ...current,
+    tasks: tasks.active,
+    projects: projects.active,
+    notes: notes.active,
+    links: links.active,
+    trash: {
+      tasks: tasks.binned,
+      projects: projects.binned,
+      notes: notes.binned,
+      links: links.binned,
+    },
+    settings: file.settings,
+  };
+}
+
 /**
  * Firestore rejects `undefined` field values outright — one undefined optional
  * field (an unset `visibility`, say) throws and takes the entire sync write with
@@ -526,26 +481,6 @@ function stableHash(value: unknown): string {
  * on the way out instead of enabling `ignoreUndefinedProperties` globally, which
  * would hide the same mistake in writes that do matter.
  */
-/**
- * Data arriving from a user-supplied export file. It is normalised so missing
- * collections (a file with no `trash`, say) cannot reach the reducer and crash
- * the pages that read them, and workspace identity plus membership are carried
- * over from live state: an import brings content, never who owns the workspace
- * or who belongs to it.
- */
-function prepareImportedData(
-  imported: unknown,
-  current: WorkspaceData,
-): WorkspaceData {
-  return {
-    ...normalizeWorkspaceData(imported),
-    id: current.id,
-    name: current.name,
-    ownerId: current.ownerId,
-    members: current.members,
-  };
-}
-
 function sanitizeForFirestore<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeForFirestore(item)) as unknown as T;
@@ -563,6 +498,58 @@ function sanitizeForFirestore<T>(value: T): T {
   return value;
 }
 
+/** Everything in a workspace, including what is in the trash. */
+function everyItem(data: WorkspaceData): AnyItem[] {
+  return [data, data.trash].flatMap((collections) => [
+    ...collections.tasks,
+    ...collections.projects,
+    ...collections.notes,
+    ...collections.links,
+  ]);
+}
+
+/** Sends one planned write, touching only what changed on an existing item. */
+function saveItem(workspaceId: string, { collection: name, item, existing, movedFrom }: ItemWrite) {
+  const ref = doc(db, "workspaces", workspaceId, name, item.id);
+
+  if (movedFrom) {
+    const batch = writeBatch(db);
+    batch.set(ref, sanitizeForFirestore(item));
+    batch.delete(doc(db, "workspaces", workspaceId, movedFrom, item.id));
+    return batch.commit();
+  }
+
+  if (!existing) return setDoc(ref, sanitizeForFirestore(item));
+
+  const { set, remove, newUpdates } = changedFields(existing, item);
+  return updateDoc(ref, {
+    ...sanitizeForFirestore(set),
+    ...Object.fromEntries(remove.map((key) => [key, deleteField()])),
+    ...(newUpdates.length ? { updates: arrayUnion(...sanitizeForFirestore(newUpdates)) } : {}),
+  });
+}
+
+/**
+ * Ids sent to the server but not confirmed yet, kept in the browser so that work
+ * done offline survives closing the page. Without this list there is no telling
+ * an unsent change from a copy that is merely out of date.
+ */
+function readUnsavedIds(syncKey: string): string[] {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(UNSAVED_KEY) ?? "null");
+    return stored?.syncKey === syncKey && Array.isArray(stored.ids) ? stored.ids : [];
+  } catch {
+    return [];
+  }
+}
+
+function describeSaveError(error: unknown) {
+  return (error as { code?: string } | null)?.code === "permission-denied"
+    ? "You don't have permission to make that change, so it was not saved."
+    : "Your last change could not be saved. Please try it again.";
+}
+
+/** Membership and workspace identity are owner-only in firestore.rules, so ordinary sync leaves them out. */
 function stripOwnerOnlyFields(data: WorkspaceData): WorkspaceData {
   const next = { ...data };
   delete next.members;
@@ -606,33 +593,70 @@ function logActivity({
 
 export function WorkHubProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(workspaceReducer, {
-    data: defaultWorkspaceData,
-    searchQuery: "",
+    data: emptyWorkspaceData,
   });
   const [initialized, setInitialized] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
-  const [lastDeletedItem, setLastDeletedItem] = useState<{
-    type: keyof WorkspaceData["trash"];
-    id: string;
-  } | null>(null);
+  const [lastDeletion, setLastDeletion] = useState<Deletion | null>(null);
+  const [openItem, setOpenItem] = useState<ItemRef | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [isSyncing, setIsSyncing] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [pendingSaves, setPendingSaves] = useState(0);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(true);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [remoteDataHash, setRemoteDataHash] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [currentWorkspaceId, setCurrentWorkspaceId] = useState<string | null>(null);
+  const [workspaceIds, setWorkspaceIds] = useState<string[]>([]);
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [needsWorkspace, setNeedsWorkspace] = useState(false);
   const [workspaceLoadError, setWorkspaceLoadError] = useState<string | null>(null);
   // Layout of the workspace being synced, and whether its item documents have
   // been read once. Writing before that first read would republish stale local
   // content over a workspace this client has not seen yet.
   const [itemsSchemaVersion, setItemsSchemaVersion] = useState<number | null>(null);
-  const [itemsLoaded, setItemsLoaded] = useState(false);
+  // Kept in state, not a ref, so that saving always compares local content with
+  // the snapshot it was merged from. Against a newer one, a change someone else
+  // just made would look like something to undo.
+  const [remoteItems, setRemoteItems] = useState<RemoteItems | null>(null);
   // The `{workspaceId}_{uid}` whose shared AND private data has been merged into
   // local state. Nothing is saved to Firestore for any other pair: until then,
   // local state is missing content, and saving it would delete that content.
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const pathname = usePathname();
+
+  /** Every save goes through here, so none can fail without the member being told. */
+  const trackSave = useCallback((save: Promise<unknown>, onFailure?: () => void) => {
+    setPendingSaves((count) => count + 1);
+    save
+      .catch((error) => {
+        console.error("[WorkHub] Save failed:", error);
+        onFailure?.();
+        setSaveError(describeSaveError(error));
+      })
+      .finally(() => setPendingSaves((count) => count - 1));
+  }, []);
+
+  useEffect(() => {
+    const update = () => setIsOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  // Closing the page now would lose whatever has not reached the server.
+  useEffect(() => {
+    if (pendingSaves === 0) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pendingSaves]);
 
   // Clear auth error when the user navigates
   useEffect(() => {
@@ -653,6 +677,8 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const lastUserIdRef = useRef<string | null>(null);
+
   // 2. Auth & User Profile Lifecycle
   useEffect(() => {
     let isMounted = true;
@@ -664,15 +690,15 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       setAuthError(err.message || "Redirect sign-in failed.");
     });
 
-    console.log("[WorkHub] Initializing Auth listener");
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
-      console.log("[WorkHub] Auth State:", firebaseUser ? `User(${firebaseUser.uid})` : "Null");
       // Account Switch Protection: If the user changed, wipe the slate clean before syncing
-      if (firebaseUser && user && firebaseUser.uid !== user.uid) {
-        console.warn("[WorkHub] Account switch detected. Sanitizing data.");
+      const previousUserId = lastUserIdRef.current;
+      lastUserIdRef.current = firebaseUser?.uid ?? null;
+      if (firebaseUser && previousUserId && firebaseUser.uid !== previousUserId) {
         dispatch({ type: "replace", payload: normalizeWorkspaceData({}) });
         setRemoteDataHash(null);
         window.localStorage.removeItem(STORAGE_KEY);
+        window.localStorage.removeItem(UNSAVED_KEY);
       }
 
       setUser(firebaseUser);
@@ -689,10 +715,12 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
 
       if (!firebaseUser) {
         if (isMounted) {
-          console.log("[WorkHub] User logged out. Wiping state.");
           setCurrentWorkspaceId(null);
+          setWorkspaceIds([]);
+          setNeedsWorkspace(false);
           // Only mark as initialized AFTER resetting state to prevent stale sync
           window.localStorage.removeItem(STORAGE_KEY);
+          window.localStorage.removeItem(UNSAVED_KEY);
           dispatch({ type: "replace", payload: normalizeWorkspaceData({}) });
           setRemoteDataHash(null);
           setInitialized(true);
@@ -707,14 +735,14 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         // Ensure user document exists (Migration/New User)
         const docSnap = await getDoc(userDocRef);
         if (!docSnap.exists() && isMounted) {
-          console.log("[WorkHub] Creating missing user document");
           await setDoc(userDocRef, {
             uid: firebaseUser.uid,
             email: firebaseUser.email,
             displayName: firebaseUser.displayName,
             photoURL: firebaseUser.photoURL,
             createdAt: new Date().toISOString(),
-          });
+            // Merged, because accepting an invite may write this document first.
+          }, { merge: true });
         }
       } catch (err: unknown) {
         console.error("[WorkHub] User doc check/create error:", err);
@@ -728,50 +756,16 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       }
 
       // Start listening to the user document for workspace changes
-      userUnsubscribe = onSnapshot(userDocRef, async (snap) => {
+      userUnsubscribe = onSnapshot(userDocRef, (snap) => {
         if (!isMounted) return;
         
         if (snap.exists()) {
           const userData = snap.data();
-          const targetId = userData.currentWorkspaceId || userData.workspaceIds?.[0];
-          
-          if (targetId) {
-            console.log("[WorkHub] Target Workspace:", targetId);
-            setCurrentWorkspaceId(targetId);
-          } else {
-            // Self-healing: create a default workspace if none exists
-            console.log("[WorkHub] Creating first workspace");
-            const newWsId = makeId();
-            const timestamp = new Date().toISOString();
-            // New workspaces start on the item-document layout, so no content
-            // arrays go on the workspace document. The seed items are written as
-            // documents by the persist effect once the first snapshot lands.
-            await setDoc(doc(db, "workspaces", newWsId), sanitizeForFirestore({
-              schemaVersion: ITEMS_SCHEMA_VERSION,
-              settings: state.data.settings,
-              assignmentRequests: [],
-              id: newWsId,
-              name: "My Workspace",
-              ownerId: firebaseUser.uid,
-              members: {
-                [firebaseUser.uid]: {
-                  uid: firebaseUser.uid,
-                  email: firebaseUser.email,
-                  displayName: firebaseUser.displayName,
-                  photoURL: firebaseUser.photoURL,
-                  role: "owner",
-                  joinedAt: timestamp,
-                }
-              },
-              createdAt: timestamp,
-              updatedAt: timestamp,
-            }));
-            await updateDoc(userDocRef, {
-              currentWorkspaceId: newWsId,
-              workspaceIds: arrayUnion(newWsId)
-            });
-            setCurrentWorkspaceId(newWsId);
-          }
+          const ids: string[] = userData.workspaceIds ?? [];
+          const targetId: string | null = userData.currentWorkspaceId || ids[0] || null;
+          setWorkspaceIds([...new Set(targetId ? [targetId, ...ids] : ids)]);
+          setCurrentWorkspaceId(targetId);
+          setNeedsWorkspace(!targetId);
         }
         setInitialized(true);
       }, (err) => {
@@ -790,41 +784,107 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Someone following an invite is about to get a workspace, so do not make them
+  // an empty one of their own as well.
+  const isOnInvitePage = pathname?.startsWith("/invite") ?? false;
+  const creatingWorkspaceRef = useRef(false);
+  useEffect(() => {
+    if (!user || !needsWorkspace || isOnInvitePage || creatingWorkspaceRef.current) return;
+    creatingWorkspaceRef.current = true;
+    createWorkspace(user, "My Workspace")
+      .catch((error) => {
+        console.error("[WorkHub] Could not create a workspace:", error);
+        setWorkspaceLoadError("Could not create your workspace. Check your connection and reload.");
+      })
+      .finally(() => {
+        creatingWorkspaceRef.current = false;
+      });
+  }, [user, needsWorkspace, isOnInvitePage]);
+
+  // Reloaded when the open workspace is renamed, so the list shows its new name.
+  const workspaceName = state.data.name;
+  useEffect(() => {
+    let isCurrent = true;
+    void loadWorkspaceSummaries(workspaceIds).then((summaries) => {
+      if (isCurrent) setWorkspaces(summaries);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [workspaceIds, workspaceName]);
+
   // Ids written to storage but not yet seen echoed back. The local copy of
   // these wins during a merge; everything else defers to storage.
   const pendingItemIdsRef = useRef<Set<string>>(new Set());
-  const remoteItemsRef = useRef<Map<string, StoredItem>>(new Map());
+  // Applies the latest snapshots to local state again.
+  const refreshRef = useRef<() => void>(() => {});
+  const syncStartedAtRef = useRef("");
+  const privateSaveRef = useRef<Promise<unknown>>(Promise.resolve());
+  // What this member's private document held when last read.
+  const privateDocIdsRef = useRef<Set<string>>(new Set());
+  // How many unconfirmed saves each item has; mirrored to UNSAVED_KEY.
+  const unsavedRef = useRef<Map<string, number>>(new Map());
+  const countUnsaved = useCallback((syncKey: string, id: string, change: 1 | -1) => {
+    const count = (unsavedRef.current.get(id) ?? 0) + change;
+    if (count > 0) unsavedRef.current.set(id, count);
+    else unsavedRef.current.delete(id);
+    try {
+      window.localStorage.setItem(
+        UNSAVED_KEY,
+        JSON.stringify({ syncKey, ids: [...unsavedRef.current.keys()] }),
+      );
+    } catch {
+      // Storage is full or blocked: the save itself is unaffected.
+    }
+  }, []);
   const pendingRequestIdsRef = useRef<Set<string>>(new Set());
   const lastPrivateWriteHashRef = useRef<string | null>(null);
   // Read by the request handlers, which are created once per context value and
   // would otherwise close over a stale layout flag.
   const itemsSchemaVersionRef = useRef<number | null>(null);
   const stateDataRef = useRef(state.data);
-  useEffect(() => {
+  // Before any snapshot can be merged, or it would drop the change just made.
+  useLayoutEffect(() => {
     stateDataRef.current = state.data;
   }, [state.data]);
 
   // 3. Workspace Sync (Remote -> Local)
   useEffect(() => {
     if (!user || !initialized || !currentWorkspaceId) {
-      if (initialized && !currentWorkspaceId) setIsSyncing((prev) => (prev ? false : prev));
+      if (initialized && !currentWorkspaceId) setIsConnecting((prev) => (prev ? false : prev));
       return;
     }
 
     const syncKey = `${currentWorkspaceId}_${user.uid}`;
     const syncStartedAt = new Date().toISOString();
+    syncStartedAtRef.current = syncStartedAt;
     // Left over from the previous workspace, these would carry its items into
     // this one.
     pendingItemIdsRef.current = new Set();
     pendingRequestIdsRef.current = new Set();
-    remoteItemsRef.current = new Map();
+    privateDocIdsRef.current = new Set();
+    unsavedRef.current = new Map();
+    setRemoteItems(null);
+    setWorkspaceLoadError(null);
+    // Show nothing from the previous workspace while this one loads.
+    if (stateDataRef.current.id !== currentWorkspaceId) {
+      dispatch({
+        type: "replace",
+        payload: { ...emptyWorkspaceData, settings: stateDataRef.current.settings },
+      });
+    }
 
     const wsDocRef = doc(db, "workspaces", currentWorkspaceId);
     const privateWsRef = doc(db, "private_workspaces", syncKey);
     const itemsRef = collection(db, "workspaces", currentWorkspaceId, ITEMS_COLLECTION);
+    const privateItemsRef = collection(
+      db,
+      "workspaces",
+      currentWorkspaceId,
+      PRIVATE_ITEMS_COLLECTION,
+    );
     const requestsRef = collection(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION);
-    console.log("[WorkHub] Syncing workspace:", currentWorkspaceId);
-    setIsSyncing(true);
+    setIsConnecting(true);
 
     let lastPublicData: WorkspaceData | null = null;
     let lastPrivateData: WorkspaceData | null = null;
@@ -838,9 +898,12 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     // fight: the shared write echoes before the private one lands, so one echo
     // pushed the old theme back while the next pushed the new one forward.
     let settingsSource: "none" | "shared" | "private" = "none";
-    // null until the first item snapshot arrives.
-    let remoteItems: Map<string, StoredItem> | null = null;
+    // One entry per listener below, null until its first snapshot arrives.
+    const itemSnapshots: Array<Map<string, StoredItem> | null> = [null, null, null];
+    let storedItems: Map<string, StoredItem> | null = null;
+    const requestSnapshots: AssignmentRequest[][] = [[], []];
     let remoteRequests: AssignmentRequest[] = [];
+    let accessLost = false;
     let migrationStarted = false;
     let hydrationSeeded = false;
 
@@ -854,7 +917,6 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       migrationStarted = true;
       const legacyItems = [...toStoredItems(legacy).values()];
       const legacyRequests = legacy.assignmentRequests || [];
-      console.log("[WorkHub] Migrating items to documents:", legacyItems.length);
 
       try {
         await Promise.all([
@@ -868,11 +930,12 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             setDoc(
               doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, request.id),
               sanitizeForFirestore(request),
-            ),
+              // Only its sender may create a request, so other members' cannot
+              // be carried over. That must not hold up everything else.
+            ).catch((error) => console.warn("[WorkHub] Request not migrated:", error)),
           ),
         ]);
         await updateDoc(wsDocRef, { schemaVersion: ITEMS_SCHEMA_VERSION });
-        console.log("[WorkHub] Migration complete");
       } catch (err) {
         // Leave the flag unset so the next snapshot retries rather than leaving
         // the workspace half-migrated.
@@ -882,37 +945,22 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     };
 
     /**
-     * Runs once, just before the first merge. Anything the cached workspace
-     * holds that storage does not is a local change made offline or while
-     * loading (an edit, or a deletion that never reached the server). Mark those
-     * ids pending so the merge keeps them and the persist effect writes them
-     * out, instead of the snapshot silently reverting work.
+     * Runs once, just before the first merge. Marks the ids whose cached copy is
+     * newer than storage: changes that were never confirmed last time, and edits
+     * made while loading. The merge keeps those and the persist effect writes
+     * them out. Every other difference means the cache is out of date, and saving
+     * it would undo what other people did in the meantime.
      *
-     * Only for a cache belonging to this workspace: a fresh browser starts on
-     * demo seed data with no workspace id, and that must never be published
-     * into a workspace the member has just joined.
+     * Only for a cache belonging to this workspace, so that nothing from one is
+     * ever published into another.
      */
-    const seedPendingFromCache = (remote: Map<string, StoredItem>) => {
+    const seedPendingFromCache = () => {
       const cached = stateDataRef.current;
       if (cached.id !== currentWorkspaceId) return;
 
-      // Writes only. A document present remotely but absent locally is another
-      // member's item this client has simply never seen.
-      const { writes } = diffItems(toStoredItems(cached), remote);
-      for (const item of writes) pendingItemIdsRef.current.add(item.id);
-
-      // Private items have no per-item documents to diff, so keep only those
-      // touched since this sync began. Older differences defer to storage, or
-      // an item deleted on another device would come back.
-      for (const item of [
-        ...cached.tasks,
-        ...cached.projects,
-        ...cached.notes,
-        ...cached.links,
-      ]) {
-        if (isOwnerOnly(item) && item.updatedAt >= syncStartedAt) {
-          pendingItemIdsRef.current.add(item.id);
-        }
+      for (const id of readUnsavedIds(syncKey)) pendingItemIdsRef.current.add(id);
+      for (const item of everyItem(cached)) {
+        if (item.updatedAt >= syncStartedAt) pendingItemIdsRef.current.add(item.id);
       }
     };
 
@@ -925,7 +973,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       // The private document is just as necessary: merging without it drops this
       // member's private items from local state, and the persist effect would
       // then save that empty list over the real one.
-      if (!lastPublicData || !lastPrivateData) return;
+      if (accessLost || !lastPublicData || !lastPrivateData) return;
 
       const base = lastPublicData;
       const migrated = base.schemaVersion === ITEMS_SCHEMA_VERSION;
@@ -933,18 +981,18 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       // Once migrated, content lives in the subcollection. Wait for its first
       // snapshot so this client cannot merge — and then republish — a workspace
       // it has not actually read yet.
-      if (migrated && !remoteItems) return;
+      if (migrated && !storedItems) return;
 
-      if (migrated && remoteItems && !hydrationSeeded) {
+      if (migrated && !hydrationSeeded) {
         hydrationSeeded = true;
-        seedPendingFromCache(remoteItems);
+        seedPendingFromCache();
       }
 
       const priv = lastPrivateData;
       const current = stateDataRef.current;
 
       const shared = migrated
-        ? fromStoredItems((remoteItems as Map<string, StoredItem>).values())
+        ? fromStoredItems((storedItems as Map<string, StoredItem>).values())
         : {
             tasks: base.tasks,
             projects: base.projects,
@@ -1022,14 +1070,41 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       // key alongside local state from before the merge.
       setHydratedKey(syncKey);
       if (remoteHash !== localHash) {
-        console.log("[WorkHub] Remote update detected. Merging.");
         dispatch({ type: "replace", payload: mergedData });
       }
+    };
+
+    refreshRef.current = mergeAndDispatch;
+
+    /** This member was removed: stop syncing and take the content off the screen. */
+    const loseAccess = () => {
+      accessLost = true;
+      setHydratedKey(null);
+      dispatch({
+        type: "replace",
+        payload: { ...emptyWorkspaceData, settings: stateDataRef.current.settings },
+      });
+      setWorkspaceLoadError(
+        "You no longer have access to this workspace. Choose another one, or ask its owner for a new invite.",
+      );
+      setIsConnecting(false);
+    };
+
+    /** Nothing is merged or saved until every listener has loaded, so say so. */
+    const onLoadError = (message: string) => (error: FirestoreError) => {
+      console.error("[WorkHub] Sync error:", error);
+      if (accessLost) return;
+      setWorkspaceLoadError(message);
+      setIsConnecting(false);
     };
 
     const unsubPublic = onSnapshot(wsDocRef, (snapshot) => {
       if (snapshot.exists()) {
         lastPublicData = normalizeWorkspaceData(snapshot.data());
+        if (!lastPublicData.members?.[user.uid]) {
+          loseAccess();
+          return;
+        }
         itemsSchemaVersionRef.current = lastPublicData.schemaVersion ?? 1;
         setItemsSchemaVersion(lastPublicData.schemaVersion ?? 1);
 
@@ -1044,23 +1119,22 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         setWorkspaceLoadError("Workspace not found or access denied.");
       }
       mergeAndDispatch();
-      setIsSyncing(false);
-    }, (err) => {
-      console.error("[WorkHub] Workspace sync error:", err);
-      setWorkspaceLoadError("Failed to connect to workspace.");
-      setIsSyncing(false);
+      setIsConnecting(false);
+    }, (error) => {
+      if (error.code === "permission-denied") loseAccess();
+      else onLoadError("Failed to connect to workspace.")(error);
     });
 
-    const unsubItems = onSnapshot(itemsRef, (snapshot) => {
-      const next = new Map<string, StoredItem>();
-      snapshot.docs.forEach((docSnapshot) => {
-        next.set(docSnapshot.id, {
-          ...(docSnapshot.data() as StoredItem),
-          id: docSnapshot.id,
-        });
-      });
-      remoteItems = next;
-      remoteItemsRef.current = next;
+    const applyItemSnapshots = () => {
+      const [shared, owned, assigned] = itemSnapshots;
+      if (!shared || !owned || !assigned) return;
+
+      const collections: RemoteItems = {
+        [ITEMS_COLLECTION]: shared,
+        [PRIVATE_ITEMS_COLLECTION]: new Map([...owned, ...assigned]),
+      };
+      const next = allRemoteItems(collections);
+      storedItems = next;
 
       // Retire pending ids the snapshot has caught up with, so storage resumes
       // being authoritative for them.
@@ -1069,42 +1143,69 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         for (const id of [...pendingItemIdsRef.current]) {
           const wanted = desired.get(id);
           const stored = next.get(id);
-          const settled = wanted ? Boolean(stored && sameItem(stored, wanted)) : !stored;
+          const settled = wanted
+            ? Boolean(stored && sameItem(stored, withStoredUpdates(wanted, stored)))
+            : !stored;
           if (settled) pendingItemIdsRef.current.delete(id);
         }
       }
 
-      setItemsLoaded(true);
+      // Batched with the merge, so the persist effect sees both or neither.
+      setRemoteItems(collections);
       mergeAndDispatch();
-      setIsSyncing(false);
-    }, (err) => {
-      console.error("[WorkHub] Item sync error:", err);
-      setWorkspaceLoadError("Failed to load workspace content.");
-      setIsSyncing(false);
-    });
+      setIsConnecting(false);
+    };
 
-    const unsubRequests = onSnapshot(requestsRef, (snapshot) => {
-      remoteRequests = snapshot.docs.map((docSnapshot) => ({
-        ...(docSnapshot.data() as AssignmentRequest),
-        id: docSnapshot.id,
-      }));
+    // Each query matches one of the ways firestore.rules let a member read items.
+    const itemSources: Query[] = [
+      itemsRef,
+      query(privateItemsRef, where("ownerId", "==", user.uid)),
+      query(privateItemsRef, where("assigneeIds", "array-contains", user.uid)),
+    ];
+    const unsubItems = itemSources.map((source, index) =>
+      onSnapshot(source, (snapshot) => {
+        const next = new Map<string, StoredItem>();
+        snapshot.docs.forEach((docSnapshot) => {
+          const item = { ...(docSnapshot.data() as StoredItem), id: docSnapshot.id };
+          // Other people's private items that have not been moved out of `items`
+          // yet. Leaving them out here keeps them off every screen, and out of
+          // the exports and the browser's copy.
+          if (canView(item, user.uid)) next.set(docSnapshot.id, item);
+        });
+        itemSnapshots[index] = next;
+        applyItemSnapshots();
+      }, onLoadError("Failed to load workspace content.")),
+    );
+
+    const applyRequestSnapshots = () => {
+      const byId = new Map(requestSnapshots.flat().map((request) => [request.id, request]));
+      remoteRequests = [...byId.values()];
 
       // Retire pending ids the snapshot has caught up with.
       if (pendingRequestIdsRef.current.size > 0) {
-        const remoteById = new Map(remoteRequests.map((request) => [request.id, request]));
         const localIds = new Set(
           (stateDataRef.current.assignmentRequests || []).map((request) => request.id),
         );
         for (const id of [...pendingRequestIdsRef.current]) {
-          const settled = localIds.has(id) ? remoteById.has(id) : !remoteById.has(id);
+          const settled = localIds.has(id) ? byId.has(id) : !byId.has(id);
           if (settled) pendingRequestIdsRef.current.delete(id);
         }
       }
 
       mergeAndDispatch();
-    }, (err) => {
-      console.error("[WorkHub] Assignment request sync error:", err);
-    });
+    };
+
+    const unsubRequests = ["fromId", "toId"].map((side, index) =>
+      onSnapshot(query(requestsRef, where(side, "==", user.uid)), (snapshot) => {
+        requestSnapshots[index] = snapshot.docs.map((docSnapshot) => ({
+          ...(docSnapshot.data() as AssignmentRequest),
+          id: docSnapshot.id,
+        }));
+        applyRequestSnapshots();
+      }, (error) => {
+        console.error("[WorkHub] Assignment request sync error:", error);
+      }),
+    );
 
     const unsubPrivate = onSnapshot(privateWsRef, (snapshot) => {
       if (snapshot.exists()) {
@@ -1114,18 +1215,14 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         lastPrivateData = normalizeWorkspaceData({});
         lastPrivateExists = false;
       }
+      privateDocIdsRef.current = new Set(everyItem(lastPrivateData).map((item) => item.id));
       mergeAndDispatch();
-    }, (err) => {
-      console.error("[WorkHub] Private workspace sync error:", err);
-      // Nothing merges or saves without this document, so say so.
-      setWorkspaceLoadError("Failed to load your private items.");
-      setIsSyncing(false);
-    });
+    }, onLoadError("Failed to load your private items."));
 
     return () => {
       unsubPublic();
-      unsubItems();
-      unsubRequests();
+      unsubItems.forEach((unsubscribe) => unsubscribe());
+      unsubRequests.forEach((unsubscribe) => unsubscribe());
       unsubPrivate();
       setHydratedKey(null);
     };
@@ -1147,7 +1244,15 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
 
       // CLOBBERING PROTECTION: see hydratedKey. Also covers switching workspace,
       // when local state still holds the previous workspace's items.
-      if (hydratedKey !== `${currentWorkspaceId}_${user.uid}`) {
+      const syncKey = `${currentWorkspaceId}_${user.uid}`;
+      const changedThisSession = (item: AnyItem) => item.updatedAt >= syncStartedAtRef.current;
+      if (hydratedKey !== syncKey) {
+        // Saved once loading finishes. Noted in case the page is closed first.
+        const edited = everyItem(state.data).filter(changedThisSession);
+        if (state.data.id === currentWorkspaceId && edited.length > 0) {
+          const ids = new Set([...readUnsavedIds(syncKey), ...edited.map((item) => item.id)]);
+          window.localStorage.setItem(UNSAVED_KEY, JSON.stringify({ syncKey, ids: [...ids] }));
+        }
         return;
       }
 
@@ -1188,60 +1293,86 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       });
 
       /** Written only when its content actually changed. */
-      const writePrivateDataIfChanged = () => {
+      const writePrivateDataIfChanged = (after?: Promise<unknown>) => {
         const privateData = buildPrivateData();
         const privateHash = stableHash(privateData);
         if (privateHash === lastPrivateWriteHashRef.current) {
           return null;
         }
         lastPrivateWriteHashRef.current = privateHash;
-        return setDoc(
-          doc(db, "private_workspaces", `${currentWorkspaceId}_${user.uid}`),
-          sanitizeForFirestore(privateData),
-          { merge: true },
-        );
+        const write = () =>
+          setDoc(
+            doc(db, "private_workspaces", `${currentWorkspaceId}_${user.uid}`),
+            sanitizeForFirestore(privateData),
+            { merge: true },
+          );
+        const save = after ? after.then(write) : write();
+        privateSaveRef.current = save;
+        for (const { id } of everyItem(state.data).filter(
+          (item) => isOwnerOnly(item) && changedThisSession(item),
+        )) {
+          countUnsaved(syncKey, id, 1);
+          const settle = () => countUnsaved(syncKey, id, -1);
+          save.then(settle, settle);
+        }
+        return save;
+      };
+      const retryPrivateSave = () => {
+        lastPrivateWriteHashRef.current = null;
       };
 
       if (itemsSchemaVersion === ITEMS_SCHEMA_VERSION) {
         // CLOBBERING PROTECTION: only write once the item documents have been
         // read, so a client that has just signed in cannot publish its local
         // seed data over a workspace it has not seen.
-        if (!itemsLoaded) {
+        if (!remoteItems) {
           return;
         }
 
-        const { writes, deletes } = diffItems(
+        const { writes, deletes } = planItemWrites(
           toStoredItems(state.data),
-          remoteItemsRef.current,
+          remoteItems,
+          user.uid,
         );
-        const privatePromise = writePrivateDataIfChanged();
+        // All of them before any save starts: the first one's echo is merged at
+        // once, and would undo the changes still waiting their turn.
+        for (const { item } of writes) pendingItemIdsRef.current.add(item.id);
+        for (const { id } of deletes) pendingItemIdsRef.current.add(id);
 
-        if (writes.length === 0 && deletes.length === 0) {
-          if (privatePromise) {
-            setIsSyncing(true);
-            privatePromise.finally(() => setIsSyncing(false));
-          }
-          return;
+        const track = (id: string, start: () => Promise<unknown>) => {
+          countUnsaved(syncKey, id, 1);
+          const save = start();
+          trackSave(
+            save.finally(() => countUnsaved(syncKey, id, -1)),
+            () => {
+              // Refused: show what is really stored rather than what was wanted.
+              pendingItemIdsRef.current.delete(id);
+              refreshRef.current();
+            },
+          );
+          return save;
+        };
+
+        // Private items being shared for the first time leave the private
+        // document, so that one is only saved once their new copies are stored.
+        const newlyShared: Promise<unknown>[] = [];
+        for (const write of writes) {
+          const save = track(write.item.id, () => saveItem(currentWorkspaceId, write));
+          if (privateDocIdsRef.current.has(write.item.id)) newlyShared.push(save);
         }
+        const privateSave = writePrivateDataIfChanged(
+          newlyShared.length > 0 ? Promise.all(newlyShared) : undefined,
+        );
+        if (privateSave) trackSave(privateSave, retryPrivateSave);
 
-        setIsSyncing(true);
-        for (const item of writes) pendingItemIdsRef.current.add(item.id);
-        for (const id of deletes) pendingItemIdsRef.current.add(id);
-
-        const operations: Array<Promise<unknown>> = [
-          ...writes.map((item) =>
-            setDoc(
-              doc(db, "workspaces", currentWorkspaceId, ITEMS_COLLECTION, item.id),
-              sanitizeForFirestore(item),
-            ),
-          ),
-          ...deletes.map((id) =>
-            deleteDoc(doc(db, "workspaces", currentWorkspaceId, ITEMS_COLLECTION, id)),
-          ),
-        ];
-        if (privatePromise) operations.push(privatePromise);
-
-        Promise.all(operations).finally(() => setIsSyncing(false));
+        const privateIds = new Set(
+          everyItem(state.data).filter(isOwnerOnly).map((item) => item.id),
+        );
+        for (const { collection: name, id } of deletes) {
+          const remove = () => deleteDoc(doc(db, "workspaces", currentWorkspaceId, name, id));
+          // Becoming private: only once the private copy is stored.
+          track(id, () => (privateIds.has(id) ? privateSaveRef.current.then(remove) : remove()));
+        }
         return;
       }
 
@@ -1249,8 +1380,6 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       // workspace. Two members editing different items still clobber each other
       // here — ending that is what the migration above is for.
       if (remoteDataHash !== null && stableHash(state.data) !== remoteDataHash) {
-        setIsSyncing(true);
-
         const baseData = state.data;
 
         // Partial: the shared document deliberately omits the personal and
@@ -1288,11 +1417,9 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           sanitizeForFirestore(publicData),
           { merge: true },
         );
-        const privatePromise = writePrivateDataIfChanged();
-
-        Promise.all([publicPromise, privatePromise].filter(Boolean)).finally(() =>
-          setIsSyncing(false),
-        );
+        trackSave(publicPromise);
+        const privateSave = writePrivateDataIfChanged();
+        if (privateSave) trackSave(privateSave, retryPrivateSave);
       }
     } catch {
       setStorageError(
@@ -1306,8 +1433,10 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     remoteDataHash,
     currentWorkspaceId,
     itemsSchemaVersion,
-    itemsLoaded,
+    remoteItems,
     hydratedKey,
+    trackSave,
+    countUnsaved,
   ]);
 
   // Finish requests other members accepted for this member's private items. Must
@@ -1330,13 +1459,11 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       }
       for (const id of step.requestIds) {
         pendingRequestIdsRef.current.add(id);
-        deleteDoc(doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, id)).catch(
-          (err) => console.error("[WorkHub] Failed to clear an answered request:", err),
-        );
+        trackSave(deleteDoc(doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, id)));
       }
       dispatch({ type: "remove-requests", payload: step.requestIds });
     }
-  }, [state.data, user, currentWorkspaceId, itemsSchemaVersion, hydratedKey]);
+  }, [state.data, user, currentWorkspaceId, itemsSchemaVersion, hydratedKey, trackSave]);
 
   useEffect(() => {
     if (!initialized) {
@@ -1358,14 +1485,48 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     return () => media.removeEventListener("change", onChange);
   }, [initialized, state.data.settings.theme]);
 
-  const contextValue: WorkspaceContextValue = useMemo(
-    () => ({
-      data: state.data,
+  const visibleData = useMemo(() => viewableWorkspace(state.data, user?.uid), [state.data, user]);
+
+  const contextValue: WorkspaceContextValue = useMemo(() => {
+    const isHead = Boolean(user) && state.data.ownerId === user?.uid;
+    const canManageItem = (item: VisibilityScoped) => canManage(item, user?.uid, isHead);
+    const canContributeTo = (item: VisibilityScoped) => canContribute(item, user?.uid, isHead);
+    const manageableIds = (items: readonly AnyItem[], ids: string[]) =>
+      items.filter((item) => ids.includes(item.id) && canManageItem(item)).map((item) => item.id);
+
+    /** Private items never appear in the activity feed, which everyone can read. */
+    const record = (
+      action: ActivityEvent["action"],
+      entityType: ActivityEvent["entityType"],
+      entityName: string,
+      visibility: VisibilityScoped["visibility"],
+    ) => {
+      if (!user || !currentWorkspaceId || visibility === "private") return;
+      logActivity({ user, workspaceId: currentWorkspaceId, action, entityType, entityName });
+    };
+
+    /**
+     * The part of an edit this member may make: all of it on items they manage,
+     * and only comments and progress on items they are assigned to.
+     */
+    const allowedChanges = <T extends object>(current: VisibilityScoped, draft: T): Partial<T> | null => {
+      if (canManageItem(current)) return draft;
+      if (!canContributeTo(current)) return null;
+      const progress = ["status", "completed", "updates"];
+      return Object.fromEntries(
+        Object.entries(draft).filter(([key]) => progress.includes(key)),
+      ) as Partial<T>;
+    };
+
+    return {
+      data: visibleData,
       initialized,
       storageError,
       resolvedTheme,
-      searchQuery: state.searchQuery,
-      setSearchQuery: (payload: string) => dispatch({ type: "set-search", payload }),
+      canManageItem,
+      canContributeTo,
+      openItem,
+      setOpenItem,
       createTask: (draft: TaskDraft) => {
         const timestamp = new Date().toISOString();
         let visibility = draft.visibility;
@@ -1400,35 +1561,30 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             updatedAt: timestamp,
           },
         });
+        record("created", "task", draft.title, visibility);
       },
       updateTask: (id: string, draft: TaskDraft) => {
         const current = state.data.tasks.find((task) => task.id === id);
-        if (!current) {
+        const changes = current && allowedChanges(current, draft);
+        if (!current || !changes) {
           return;
         }
-        const sharing = resolveSharing(current, draft, user?.uid);
+        const next = { ...current, ...changes };
+        const sharing = resolveSharing(current, changes, user?.uid);
+        const completed = changes.completed ?? next.status === "done";
 
         dispatch({
           type: "upsert-task",
-          payload: {
-            ...current,
-            ...draft,
-            id,
-            ...sharing,
-            completed: draft.completed ?? draft.status === "done",
-            updatedAt: new Date().toISOString(),
-          },
+          payload: { ...next, id, ...sharing, completed, updatedAt: new Date().toISOString() },
         });
+        record(completed && !current.completed ? "completed" : "updated", "task", next.title, sharing.visibility);
       },
-      deleteTask: (id: string) => {
-        dispatch({ type: "delete-task", payload: id });
-        setLastDeletedItem({ type: "tasks", id });
+      toggleTaskCompletion: (id: string) => {
+        const task = state.data.tasks.find((item) => item.id === id);
+        if (!task || !canContributeTo(task)) return;
+        dispatch({ type: "toggle-task", payload: id });
+        record(task.completed ? "updated" : "completed", "task", task.title, task.visibility);
       },
-      deleteTasks: (ids: string[]) => {
-        dispatch({ type: "delete-tasks", payload: ids });
-        // Don't set lastDeletedItem for bulk to avoid confusion
-      },
-      toggleTaskCompletion: (id: string) => dispatch({ type: "toggle-task", payload: id }),
       createProject: (draft: ProjectDraft) => {
         const timestamp = new Date().toISOString();
         const newId = makeId();
@@ -1443,41 +1599,22 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             updatedAt: timestamp,
           },
         });
-        if (user && currentWorkspaceId && draft.visibility !== "private") {
-          logActivity({ user, workspaceId: currentWorkspaceId, action: "created", entityType: "project", entityName: draft.name });
-        }
+        record("created", "project", draft.name, draft.visibility);
       },
       updateProject: (id: string, draft: ProjectDraft) => {
         const current = state.data.projects.find((project) => project.id === id);
-        if (!current) {
+        const changes = current && allowedChanges(current, draft);
+        if (!current || !changes) {
           return;
         }
-        const sharing = resolveSharing(current, draft, user?.uid);
+        const next = { ...current, ...changes };
+        const sharing = resolveSharing(current, changes, user?.uid);
 
         dispatch({
           type: "upsert-project",
-          payload: {
-            ...current,
-            ...draft,
-            id,
-            ...sharing,
-            updatedAt: new Date().toISOString(),
-          },
+          payload: { ...next, id, ...sharing, updatedAt: new Date().toISOString() },
         });
-        if (user && currentWorkspaceId && sharing.visibility !== "private") {
-          logActivity({ user, workspaceId: currentWorkspaceId, action: "updated", entityType: "project", entityName: draft.name });
-        }
-      },
-      deleteProject: (id: string) => {
-        const project = state.data.projects.find((p) => p.id === id);
-        dispatch({ type: "delete-project", payload: id });
-        setLastDeletedItem({ type: "projects", id });
-        if (user && currentWorkspaceId && project && project.visibility !== "private") {
-          logActivity({ user, workspaceId: currentWorkspaceId, action: "deleted", entityType: "project", entityName: project.name });
-        }
-      },
-      deleteProjects: (ids: string[]) => {
-        dispatch({ type: "delete-projects", payload: ids });
+        record("updated", "project", next.name, sharing.visibility);
       },
       createNote: (draft: NoteDraft) => {
         const timestamp = new Date().toISOString();
@@ -1492,41 +1629,22 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             updatedAt: timestamp,
           },
         });
-        if (user && currentWorkspaceId && draft.visibility !== "private") {
-          logActivity({ user, workspaceId: currentWorkspaceId, action: "created", entityType: "note", entityName: draft.title });
-        }
+        record("created", "note", draft.title, draft.visibility);
       },
       updateNote: (id: string, draft: NoteDraft) => {
         const current = state.data.notes.find((note) => note.id === id);
-        if (!current) {
+        const changes = current && allowedChanges(current, draft);
+        if (!current || !changes) {
           return;
         }
-        const sharing = resolveSharing(current, draft, user?.uid);
+        const next = { ...current, ...changes };
+        const sharing = resolveSharing(current, changes, user?.uid);
 
         dispatch({
           type: "upsert-note",
-          payload: {
-            ...current,
-            ...draft,
-            id,
-            ...sharing,
-            updatedAt: new Date().toISOString(),
-          },
+          payload: { ...next, id, ...sharing, updatedAt: new Date().toISOString() },
         });
-        if (user && currentWorkspaceId && sharing.visibility !== "private") {
-          logActivity({ user, workspaceId: currentWorkspaceId, action: "updated", entityType: "note", entityName: draft.title });
-        }
-      },
-      deleteNote: (id: string) => {
-        const note = state.data.notes.find((n) => n.id === id);
-        dispatch({ type: "delete-note", payload: id });
-        setLastDeletedItem({ type: "notes", id });
-        if (user && currentWorkspaceId && note && note.visibility !== "private") {
-          logActivity({ user, workspaceId: currentWorkspaceId, action: "deleted", entityType: "note", entityName: note.title });
-        }
-      },
-      deleteNotes: (ids: string[]) => {
-        dispatch({ type: "delete-notes", payload: ids });
+        record("updated", "note", next.title, sharing.visibility);
       },
       createLink: (draft: QuickLinkDraft) => {
         const timestamp = new Date().toISOString();
@@ -1540,13 +1658,11 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             updatedAt: timestamp,
           },
         });
-        if (user && currentWorkspaceId && draft.visibility !== "private") {
-          logActivity({ user, workspaceId: currentWorkspaceId, action: "created", entityType: "link", entityName: draft.title });
-        }
+        record("created", "link", draft.title, draft.visibility);
       },
       updateLink: (id: string, draft: QuickLinkDraft) => {
         const current = state.data.links.find((link) => link.id === id);
-        if (!current) {
+        if (!current || !canManageItem(current)) {
           return;
         }
 
@@ -1556,29 +1672,29 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
             ...current,
             ...draft,
             id,
-            ownerId: draft.visibility === "private" && user ? user.uid : current.ownerId,
+            ownerId: current.ownerId,
             updatedAt: new Date().toISOString(),
           },
         });
-        if (user && currentWorkspaceId && draft.visibility !== "private") {
-          logActivity({ user, workspaceId: currentWorkspaceId, action: "updated", entityType: "link", entityName: draft.title });
+        record("updated", "link", draft.title, current.visibility);
+      },
+      deleteItems: (type: ItemType, ids: string[]) => {
+        const items = state.data[type] as AnyItem[];
+        const allowed = manageableIds(items, ids);
+        if (allowed.length === 0) return;
+
+        dispatch({ type: "delete-items", payload: { type, ids: allowed } });
+        setLastDeletion({ type, ids: allowed });
+        for (const item of items.filter(({ id }) => allowed.includes(id))) {
+          record("deleted", ENTITY_TYPES[type], "name" in item ? item.name : item.title, item.visibility);
         }
       },
-      deleteLink: (id: string) => {
-        const link = state.data.links.find((l) => l.id === id);
-        dispatch({ type: "delete-link", payload: id });
-        setLastDeletedItem({ type: "links", id });
-        if (user && currentWorkspaceId && link && link.visibility !== "private") {
-          logActivity({ user, workspaceId: currentWorkspaceId, action: "deleted", entityType: "link", entityName: link.title });
-        }
+      restoreItem: (type: ItemType, id: string) => {
+        const ids = manageableIds(state.data.trash[type], [id]);
+        dispatch({ type: "restore-items", payload: { type, ids } });
       },
-      deleteLinks: (ids: string[]) => {
-        dispatch({ type: "delete-links", payload: ids });
-      },
-      restoreItem: (type: keyof WorkspaceData["trash"], id: string) => {
-        dispatch({ type: "restore-item", payload: { type, id } });
-      },
-      permanentDeleteItem: (type: keyof WorkspaceData["trash"], id: string) => {
+      permanentDeleteItem: (type: ItemType, id: string) => {
+        if (manageableIds(state.data.trash[type], [id]).length === 0) return;
         dispatch({ type: "permanent-delete", payload: { type, id } });
       },
       emptyTrash: () => dispatch({ type: "empty-trash", payload: user?.uid }),
@@ -1610,11 +1726,11 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         //    rewrites another member's request.
         if (itemsSchemaVersionRef.current === ITEMS_SCHEMA_VERSION) {
           pendingRequestIdsRef.current.add(newRequest.id);
-          setDoc(
-            doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, newRequest.id),
-            sanitizeForFirestore(newRequest),
-          ).catch((err) =>
-            console.error("[WorkHub] Failed to write assignment request:", err),
+          trackSave(
+            setDoc(
+              doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, newRequest.id),
+              sanitizeForFirestore(newRequest),
+            ),
           );
           return;
         }
@@ -1622,11 +1738,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         // Legacy layout: append atomically so a concurrent full-document write
         // cannot drop it.
         const wsRef = doc(db, "workspaces", currentWorkspaceId);
-        updateDoc(wsRef, {
-          assignmentRequests: arrayUnion(newRequest),
-        }).catch((err) =>
-          console.error("[WorkHub] Failed to write assignment request:", err)
-        );
+        trackSave(updateDoc(wsRef, { assignmentRequests: arrayUnion(newRequest) }));
       },
       respondToAssignment: (requestId: string, status: "accepted" | "declined") => {
         if (!currentWorkspaceId) return;
@@ -1648,10 +1760,12 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
 
           pendingRequestIdsRef.current.add(acceptance.id);
           dispatch({ type: "send-assignment-request", payload: acceptance });
-          setDoc(
-            doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, acceptance.id),
-            sanitizeForFirestore(acceptance),
-          ).catch((err) => console.error("[WorkHub] Failed to accept request:", err));
+          trackSave(
+            setDoc(
+              doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, acceptance.id),
+              sanitizeForFirestore(acceptance),
+            ),
+          );
           return;
         }
 
@@ -1665,10 +1779,8 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         //    grants is carried by the item document, written by the persist diff.
         if (itemsSchemaVersionRef.current === ITEMS_SCHEMA_VERSION) {
           pendingRequestIdsRef.current.add(requestId);
-          deleteDoc(
-            doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, requestId),
-          ).catch((err) =>
-            console.error("[WorkHub] Failed to remove assignment request:", err),
+          trackSave(
+            deleteDoc(doc(db, "workspaces", currentWorkspaceId, REQUESTS_COLLECTION, requestId)),
           );
           return;
         }
@@ -1679,17 +1791,12 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           (r) => r.id !== requestId
         );
         const wsRef = doc(db, "workspaces", currentWorkspaceId);
-        updateDoc(wsRef, {
-          assignmentRequests: updatedRequests,
-        }).catch((err) =>
-          console.error("[WorkHub] Failed to update assignment requests:", err)
-        );
+        trackSave(updateDoc(wsRef, { assignmentRequests: updatedRequests }));
       },
       undoLastDeletion: () => {
-        if (lastDeletedItem) {
-          dispatch({ type: "restore-item", payload: lastDeletedItem });
-          setLastDeletedItem(null);
-        }
+        if (!lastDeletion) return;
+        dispatch({ type: "restore-items", payload: lastDeletion });
+        setLastDeletion(null);
       },
       updateSettings: (payload: WorkspaceSettings) => dispatch({ type: "update-settings", payload }),
       setTheme: (theme: ThemePreference) => {
@@ -1698,11 +1805,13 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           payload: { ...state.data.settings, theme },
         });
       },
-      replaceData: (payload: WorkspaceData) =>
+      importData: (payload: WorkspaceData) => {
+        if (!user || !isHead) return;
         dispatch({
           type: "replace",
-          payload: prepareImportedData(payload, stateDataRef.current),
-        }),
+          payload: mergeImportedData(payload, stateDataRef.current, user.uid),
+        });
+      },
       signIn: async () => {
         setAuthError(null);
         setIsAuthenticating(true);
@@ -1746,6 +1855,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           await firebaseSignOut(auth);
           // Sanitization: Clear local storage and reset all in-memory state
           window.localStorage.removeItem(STORAGE_KEY);
+          window.localStorage.removeItem(UNSAVED_KEY);
           dispatch({ type: "replace", payload: normalizeWorkspaceData({}) });
           setRemoteDataHash(null);
           setCurrentWorkspaceId(null);
@@ -1753,23 +1863,44 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           // This prevents the "popup blocked on second attempt" bug caused by state retention.
           window.location.reload();
         } catch (error: unknown) {
-          const authFailure = error as { code?: string; message?: string };
           console.error("Sign out failed", error);
         }
       },
       user,
-      isSyncing,
+      isSyncing: isConnecting || pendingSaves > 0,
+      isOnline,
+      saveError,
+      clearSaveError: () => setSaveError(null),
       isAuthenticating,
       authError,
       clearAuthError: () => setAuthError(null),
       currentWorkspaceId,
+      workspaces,
       workspaceLoadError,
       userRole: (state.data.members?.[user?.uid || ""]?.role as Role) || "guest",
-      lastDeletedItem,
-      setLastDeletedItem,
-    }),
-    [state.data, state.searchQuery, initialized, storageError, resolvedTheme, user, isSyncing, authError, isAuthenticating, currentWorkspaceId, workspaceLoadError, lastDeletedItem]
-  );
+      lastDeletion,
+      clearLastDeletion: () => setLastDeletion(null),
+    };
+  }, [
+    state.data,
+    visibleData,
+    initialized,
+    storageError,
+    resolvedTheme,
+    user,
+    isConnecting,
+    pendingSaves,
+    isOnline,
+    saveError,
+    authError,
+    isAuthenticating,
+    currentWorkspaceId,
+    workspaces,
+    workspaceLoadError,
+    lastDeletion,
+    openItem,
+    trackSave,
+  ]);
 
   return (
     <WorkspaceContext.Provider value={contextValue}>

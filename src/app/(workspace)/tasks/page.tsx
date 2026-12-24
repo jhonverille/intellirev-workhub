@@ -22,6 +22,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
+import { ScopeFilter, type Scope } from "@/components/workspace/scope-filter";
 import { AttributionRow } from "@/components/workspace/attribution-row";
 import { getTaskPriorityTone, getTaskStatusTone } from "@/lib/presentation";
 import type { Task } from "@/lib/types";
@@ -35,13 +36,17 @@ export default function TasksPage() {
   const {
     data,
     user,
-    searchQuery,
+    canManageItem,
+    canContributeTo,
+    openItem,
+    setOpenItem,
     createTask,
     updateTask,
-    deleteTasks,
+    deleteItems,
     toggleTaskCompletion,
   } = useWorkHub();
   const [localSearch, setLocalSearch] = useState("");
+  const [scope, setScope] = useState<Scope>("everyone");
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -50,10 +55,12 @@ export default function TasksPage() {
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const [selectedDetailId, setSelectedDetailId] = useState<string | null>(null);
 
-  const viewableTasks = filterMineOrAssigned(data.tasks, user?.uid);
+  const scopedTasks = scope === "mine" ? filterMineOrAssigned(data.tasks, user?.uid) : data.tasks;
+  // An item chosen from search opens as soon as its page does.
+  const detailId = selectedDetailId ?? (openItem?.type === "tasks" ? openItem.id : null);
 
-  const query = safeLower(`${searchQuery} ${localSearch}`.trim());
-  const tasks = sortByUpdatedAt(viewableTasks).filter((task) => {
+  const query = safeLower(localSearch.trim());
+  const tasks = sortByUpdatedAt(scopedTasks).filter((task) => {
     const matchesQuery = query
       ? [task.title, task.description]
           .join(" ")
@@ -68,6 +75,9 @@ export default function TasksPage() {
     return matchesQuery && matchesStatus && matchesPriority && showCompleted;
   });
 
+  // Only what this member may delete can be ticked.
+  const selectable = tasks.filter(canManageItem);
+
   const toggleSelection = (id: string) => {
     const next = new Set(selectedIds);
     if (next.has(id)) {
@@ -79,10 +89,10 @@ export default function TasksPage() {
   };
 
   const toggleAll = () => {
-    if (selectedIds.size === tasks.length) {
+    if (selectedIds.size === selectable.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(tasks.map((t) => t.id)));
+      setSelectedIds(new Set(selectable.map((t) => t.id)));
     }
   };
 
@@ -107,14 +117,16 @@ export default function TasksPage() {
         searchPlaceholder="Search title or description"
         totalLabel="task"
         totalCount={tasks.length}
-        hasActiveFilters={Boolean(localSearch || statusFilter !== "all" || priorityFilter !== "all")}
+        hasActiveFilters={Boolean(localSearch || scope !== "everyone" || statusFilter !== "all" || priorityFilter !== "all")}
         onReset={() => {
           setLocalSearch("");
+          setScope("everyone");
           setStatusFilter("all");
           setPriorityFilter("all");
         }}
         filters={
           <>
+            <ScopeFilter value={scope} onChange={setScope} />
             <Field label="Status">
               {(fieldProps) => (
                 <Select
@@ -148,17 +160,18 @@ export default function TasksPage() {
         }
       />
 
-      {tasks.length > 0 && (
+      {selectable.length > 0 && (
         <div className="flex items-center gap-2 px-1">
           <Checkbox
-            checked={selectedIds.size === tasks.length && tasks.length > 0}
+            checked={selectedIds.size === selectable.length}
             onChange={toggleAll}
+            aria-label="Select all"
           />
-          <span className="text-sm font-medium text-[var(--muted)]">Select all visible</span>
+          <span className="text-sm font-medium text-[var(--muted)]">Select all you can delete</span>
         </div>
       )}
 
-      {viewableTasks.length === 0 ? (
+      {data.tasks.length === 0 ? (
         <EmptyState
           icon={<CheckSquareIcon className="h-5 w-5" />}
           title="No tasks yet"
@@ -183,7 +196,7 @@ export default function TasksPage() {
             return (
               <Surface
                 key={task.id}
-                className="p-5 cursor-pointer hover:border-[var(--brand)] transition-colors duration-200"
+                className="p-5 cursor-pointer hover:border-[var(--accent)] transition-colors duration-200"
                 onClick={(e) => {
                   if (
                     (e.target as HTMLElement).closest("button") ||
@@ -198,14 +211,18 @@ export default function TasksPage() {
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                   <div className="flex flex-1 gap-4">
                     <div className="flex flex-col items-center gap-3 mt-1" onClick={(e) => e.stopPropagation()}>
-                      <Checkbox
-                        checked={selectedIds.has(task.id)}
-                        onChange={() => toggleSelection(task.id)}
-                      />
+                      {canManageItem(task) && (
+                        <Checkbox
+                          checked={selectedIds.has(task.id)}
+                          onChange={() => toggleSelection(task.id)}
+                          aria-label={`Select ${task.title}`}
+                        />
+                      )}
                       <button
                         onClick={() => toggleTaskCompletion(task.id)}
                         aria-pressed={task.completed}
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
+                        disabled={!canContributeTo(task)}
+                        className={`disabled:cursor-not-allowed disabled:opacity-50 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
                           task.completed
                             ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
                             : "border-[var(--line)] bg-[var(--surface-strong)] text-[var(--muted)]"
@@ -266,7 +283,7 @@ export default function TasksPage() {
                         setSelectedIds(new Set([task.id]));
                         setIsBulkDeleteOpen(true);
                       }}
-                      canEdit={task.ownerId === user?.uid}
+                      canEdit={canManageItem(task)}
                     />
                   </div>
                 </div>
@@ -329,23 +346,26 @@ export default function TasksPage() {
         title={`Delete ${selectedIds.size === 1 ? "task" : "tasks"}`}
         description={`Are you sure you want to delete ${
           selectedIds.size === 1 ? "this task" : `${selectedIds.size} tasks`
-        }? They will be moved to the Recycle Bin.`}
+        }?`}
         onCancel={() => {
           setIsBulkDeleteOpen(false);
           if (selectedIds.size === 1) setSelectedIds(new Set());
         }}
         onConfirm={() => {
-          deleteTasks(Array.from(selectedIds));
+          deleteItems("tasks", Array.from(selectedIds));
           setSelectedIds(new Set());
           setIsBulkDeleteOpen(false);
         }}
       />
 
       <DetailDialog
-        open={Boolean(selectedDetailId)}
-        onClose={() => setSelectedDetailId(null)}
+        open={Boolean(detailId)}
+        onClose={() => {
+          setSelectedDetailId(null);
+          setOpenItem(null);
+        }}
         itemType="task"
-        itemId={selectedDetailId}
+        itemId={detailId}
       />
     </div>
   );

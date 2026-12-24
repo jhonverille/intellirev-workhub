@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 type TrashType = keyof WorkspaceData["trash"];
 
 export default function TrashPage() {
-  const { data, user, restoreItem, permanentDeleteItem, emptyTrash } = useWorkHub();
+  const { data, user, canManageItem, restoreItem, permanentDeleteItem, emptyTrash } = useWorkHub();
   const [filter, setFilter] = useState<TrashType | "all">("all");
 
   const isVisible = (item: VisibilityScoped) => canView(item, user?.uid);
@@ -50,7 +50,7 @@ export default function TrashPage() {
     <div className="space-y-8">
       <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
         <SectionHeader
-          eyebrow="Recycle Bin"
+          eyebrow="Deleted items"
           title="Trash"
           description="Items kept here for safety. You can restore them to their original location or delete them permanently."
         />
@@ -91,7 +91,7 @@ export default function TrashPage() {
       <div className="grid gap-4">
         {filteredItems.length > 0 ? (
           filteredItems.map((item) => (
-            <Surface key={item.id} className="group flex items-center justify-between p-4 sm:p-5">
+            <Surface key={item.id} className="flex items-center justify-between gap-4 p-4 sm:p-5">
               <div className="flex items-center gap-4">
                 <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--surface-strong)] text-[var(--accent)]">
                   {iconMap[item.type]}
@@ -106,31 +106,35 @@ export default function TrashPage() {
                     </Badge>
                   </div>
                   <p className="text-xs text-[var(--muted)]">
-                    Deleted around {formatDate(item.updatedAt)}
+                    Deleted {formatDate(item.updatedAt)}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 opacity-0 transition group-hover:opacity-100">
-                <button
-                  onClick={() => restoreItem(item.type, item.id)}
-                  title="Restore"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--surface-strong)] text-[var(--foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]"
-                >
-                  <RotateCcwIcon className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => {
-                    if (confirm("Delete this item permanently?")) {
-                      permanentDeleteItem(item.type, item.id);
-                    }
-                  }}
-                  title="Delete permanently"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--surface-strong)] text-[var(--warning)] transition hover:bg-[var(--warning)] hover:text-white"
-                >
-                  <TrashIcon className="h-4 w-4" />
-                </button>
-              </div>
+              {canManageItem(item) && (
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    onClick={() => restoreItem(item.type, item.id)}
+                    title="Restore"
+                    aria-label="Restore"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--surface-strong)] text-[var(--foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]"
+                  >
+                    <RotateCcwIcon className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (confirm("Delete this item permanently?")) {
+                        permanentDeleteItem(item.type, item.id);
+                      }
+                    }}
+                    title="Delete permanently"
+                    aria-label="Delete permanently"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--surface-strong)] text-[var(--warning)] transition hover:bg-[var(--warning)] hover:text-white"
+                  >
+                    <TrashIcon className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
             </Surface>
           ))
         ) : (

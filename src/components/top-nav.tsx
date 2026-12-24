@@ -27,7 +27,8 @@ type TopNavProps = {
 export function TopNav({ onOpenSidebar }: TopNavProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { data, resolvedTheme, searchQuery, setSearchQuery, setTheme } = useWorkHub();
+  const { data, resolvedTheme, setOpenItem, setTheme } = useWorkHub();
+  const [searchQuery, setSearchQuery] = useState("");
   const [showResults, setShowResults] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const deferredQuery = useDeferredValue(searchQuery);
@@ -45,6 +46,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
         title: task.title,
         subtitle: "Task",
         details: task.description,
+        type: "tasks" as const,
         href: "/tasks",
         icon: <CheckSquareIcon className="h-4 w-4" />,
       })),
@@ -53,6 +55,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
         title: project.name,
         subtitle: "Project",
         details: project.description,
+        type: "projects" as const,
         href: "/projects",
         icon: <FolderIcon className="h-4 w-4" />,
       })),
@@ -61,6 +64,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
         title: note.title,
         subtitle: "Note",
         details: `${note.tags.join(" ")} ${note.content}`,
+        type: "notes" as const,
         href: "/notes",
         icon: <NoteIcon className="h-4 w-4" />,
       })),
@@ -69,6 +73,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
         title: link.title,
         subtitle: "Quick link",
         details: `${link.category} ${link.url}`,
+        type: "links" as const,
         href: "/links",
         icon: <LinkIcon className="h-4 w-4" />,
       })),
@@ -82,13 +87,20 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
   const isDark = resolvedTheme === "dark";
   const pageTitle = pageTitles[pathname] ?? "Work Hub";
 
+  const showResult = (result: (typeof searchResults)[number]) => {
+    setShowResults(false);
+    setSearchQuery("");
+    // Links have no details to open; their page lists them all.
+    setOpenItem(result.type === "links" ? null : { type: result.type, id: result.id });
+  };
+
   const openSearchResult = (index: number) => {
     const result = searchResults[index];
     if (!result) {
       return;
     }
 
-    setShowResults(false);
+    showResult(result);
     router.push(result.href);
   };
 
@@ -194,6 +206,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
                     <Link
                       key={`${item.subtitle}-${item.id}`}
                       href={item.href}
+                      onClick={() => showResult(item)}
                       role="option"
                       aria-selected={activeIndex === index}
                       onMouseEnter={() => setActiveIndex(index)}

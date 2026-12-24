@@ -19,7 +19,7 @@ type DetailDialogProps = {
 };
 
 export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogProps) {
-  const { data, user, updateProject, updateTask, updateNote } = useWorkHub();
+  const { data, user, canContributeTo, updateProject, updateTask, updateNote } = useWorkHub();
   const [updateContent, setUpdateContent] = useState("");
 
   if (!open || !itemId) return null;
@@ -38,9 +38,7 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
 
   // 2. Resolve Creator (Owner) and Members
   const owner = data.members?.[item.ownerId || ""];
-  const isOwner = item.ownerId === user?.uid;
-  const isAssignee = item.assigneeIds?.includes(user?.uid || "");
-  const canPostUpdate = isOwner || isAssignee;
+  const canPostUpdate = canContributeTo(item);
 
   // 3. Resolve title & description & deadline
   const title = itemType === "project" ? (item as Project).name : (item as Task | Note).title;
@@ -161,9 +159,9 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
                 </div>
               )}
               <span className="text-xs font-medium text-[var(--foreground)]">
-                {owner?.displayName || owner?.email || "Unknown Owner"}
+                {owner?.displayName || owner?.email || "Former member"}
               </span>
-              <span className="text-[10px] font-semibold text-[var(--brand)] uppercase tracking-wider bg-[var(--brand-soft)] px-1.5 py-0.2 rounded">
+              <span className="text-[10px] font-semibold text-[var(--accent)] uppercase tracking-wider bg-[var(--accent-soft)] px-1.5 py-0.2 rounded">
                 Creator
               </span>
             </div>
@@ -221,7 +219,7 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
               item.updates.map((update) => (
                 <div
                   key={update.id}
-                  className="flex items-start gap-3 rounded-2xl bg-[var(--surface-strong)] p-4 border border-[var(--line)] shadow-sm hover:border-[var(--brand)] transition-colors duration-200"
+                  className="flex items-start gap-3 rounded-2xl bg-[var(--surface-strong)] p-4 border border-[var(--line)] shadow-sm hover:border-[var(--accent)] transition-colors duration-200"
                 >
                   {update.authorPhotoURL ? (
                     <img
@@ -261,7 +259,7 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
                   value={updateContent}
                   onChange={(e) => setUpdateContent(e.target.value)}
                   rows={3}
-                  className="bg-[var(--surface)] border border-[var(--line)] focus:border-[var(--brand)] rounded-2xl p-3 resize-none text-sm text-[var(--foreground)]"
+                  className="bg-[var(--surface)] border border-[var(--line)] focus:border-[var(--accent)] rounded-2xl p-3 resize-none text-sm text-[var(--foreground)]"
                   required
                 />
                 <div className="flex justify-end">

@@ -3,9 +3,8 @@
 import { useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field } from "@/components/forms/field";
-import { DownloadIcon, UploadIcon, UserIcon } from "@/components/icons";
+import { DownloadIcon, UploadIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
@@ -14,7 +13,7 @@ import type { WorkspaceData, WorkspaceSettings } from "@/lib/types";
 import { useWorkHub } from "@/lib/work-hub-store";
 
 export default function SettingsPage() {
-  const { data, updateSettings, replaceData } = useWorkHub();
+  const { data, userRole, updateSettings, importData } = useWorkHub();
   const settingsKey = JSON.stringify(data.settings);
 
   return (
@@ -23,7 +22,8 @@ export default function SettingsPage() {
       data={data}
       initialSettings={data.settings}
       onSave={updateSettings}
-      onImport={replaceData}
+      canImport={userRole === "owner"}
+      onImport={importData}
     />
   );
 }
@@ -32,11 +32,14 @@ function SettingsEditor({
   data,
   initialSettings,
   onSave,
+  canImport,
   onImport,
 }: {
   data: WorkspaceData;
   initialSettings: WorkspaceSettings;
   onSave: (value: WorkspaceSettings) => void;
+  /** An import changes the workspace for everyone, so only its owner may. */
+  canImport: boolean;
   onImport: (value: WorkspaceData) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -51,65 +54,16 @@ function SettingsEditor({
       <SectionHeader
         eyebrow="Preferences"
         title="Settings"
-        description="Adjust theme, profile details, and a few lightweight preferences that shape your workspace."
+        description="Your theme and list preferences, and a copy of your data."
       />
 
-      <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-        <Surface className="p-6">
-          <div className="flex items-center gap-4">
-            <span className="flex h-14 w-14 items-center justify-center rounded-[24px] bg-[var(--surface-strong)] text-[var(--accent)]">
-              <UserIcon className="h-6 w-6" />
-            </span>
-            <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
-                Profile
-              </h2>
-              <p className="text-sm text-[var(--muted)]">
-                Keep the workspace feeling personal and recognizable.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-6 space-y-4">
-            <Field label="Name">
-              {(fieldProps) => (
-                <Input
-                  {...fieldProps}
-                  data-autofocus
-                  value={form.profileName}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      profileName: event.target.value,
-                    }))
-                  }
-                />
-              )}
-            </Field>
-
-            <Field label="Role">
-              {(fieldProps) => (
-                <Input
-                  {...fieldProps}
-                  value={form.profileRole}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      profileRole: event.target.value,
-                    }))
-                  }
-                />
-              )}
-            </Field>
-          </div>
-        </Surface>
-
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
         <Surface className="p-6">
           <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
-            Experience
+            Preferences
           </h2>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            Small adjustments that can make daily use feel more natural.
+            These apply only to you, on every device you sign in on.
           </p>
 
           <div className="mt-6 space-y-5">
@@ -172,14 +126,14 @@ function SettingsEditor({
                 }))
               }
               label="Start the week on Monday"
-              description="Save your preferred planning convention for future extensions."
+              description="Changes how the calendar is laid out."
             />
           </div>
 
           <div className="mt-6 flex items-center justify-between">
             <p className="text-sm text-[var(--muted)]">
               {saved
-                ? "Preferences saved locally."
+                ? "Preferences saved."
                 : hasChanges
                   ? "Unsaved changes are ready to save."
                   : "Everything is up to date."}
@@ -208,30 +162,24 @@ function SettingsEditor({
 
         <Surface className="p-6">
           <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
-            Data Management
+            Your data
           </h2>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            Export a backup file of your workspace or restore from a previous one.
+            Your work is saved to your account and shared with your workspace.
+            Export downloads a copy of everything you can see.
           </p>
 
           <div className="mt-6 flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <h3 className="text-sm font-medium text-[var(--foreground)]">
-                Local-only data
-              </h3>
-              <p className="text-xs leading-relaxed text-[var(--muted)]">
-                Your data is stored strictly in this browser. To move it to another
-                device or browse safely, use the export feature below.
-              </p>
-            </div>
-
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 variant="secondary"
                 size="sm"
                 className="gap-2"
                 onClick={() => {
-                  const blob = new Blob([JSON.stringify(data, null, 2)], {
+                  // Content only: member names and emails stay out of the file.
+                  const { tasks, projects, notes, links, trash, settings } = data;
+                  const content = { tasks, projects, notes, links, trash, settings };
+                  const blob = new Blob([JSON.stringify(content, null, 2)], {
                     type: "application/json",
                   });
                   const url = URL.createObjectURL(blob);
@@ -243,7 +191,7 @@ function SettingsEditor({
                 }}
               >
                 <DownloadIcon className="h-4 w-4" />
-                Export Workspace
+                Export
               </Button>
 
               <input
@@ -270,7 +218,7 @@ function SettingsEditor({
                         Boolean(parsed.settings);
 
                       if (looksLikeExport) {
-                        // Confirm before applying: an import replaces workspace
+                        // Confirm before applying: an import changes workspace
                         // content, and that change syncs to every member.
                         setImportStatus(null);
                         setPendingImport(parsed as WorkspaceData);
@@ -288,16 +236,24 @@ function SettingsEditor({
                   event.target.value = "";
                 }}
               />
-              <Button
-                variant="secondary"
-                size="sm"
-                className="gap-2"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <UploadIcon className="h-4 w-4" />
-                Import Workspace
-              </Button>
+              {canImport && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="gap-2"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <UploadIcon className="h-4 w-4" />
+                  Import
+                </Button>
+              )}
             </div>
+
+            {!canImport && (
+              <p className="text-xs text-[var(--muted)]">
+                Only the workspace owner can import a copy, because it changes the workspace for everyone.
+              </p>
+            )}
 
             {importStatus ? (
               <p className="text-xs text-[var(--muted)]">{importStatus}</p>
@@ -308,10 +264,10 @@ function SettingsEditor({
 
       <ConfirmDialog
         open={Boolean(pendingImport)}
-        title="Replace workspace content?"
-        description="Importing overwrites the tasks, projects, notes, links, and recycle bin in this workspace."
-        confirmLabel="Import and replace"
-        body="Everyone in this workspace sees the imported content once it syncs. Your workspace name, owner, and member list are left unchanged."
+        title="Restore from this file?"
+        description="Items in the file come back as they were when it was exported."
+        confirmLabel="Import"
+        body="Anything in the workspace that is not in the file moves to Trash, where it can be restored. This changes the workspace for everyone. Other people's private items are left alone."
         onCancel={() => setPendingImport(null)}
         onConfirm={() => {
           if (pendingImport) onImport(pendingImport);

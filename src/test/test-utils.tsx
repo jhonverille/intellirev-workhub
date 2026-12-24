@@ -1,11 +1,13 @@
 import type { ReactElement } from "react";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { WorkHubProvider } from "@/lib/work-hub-store";
-import { defaultWorkspaceData } from "@/lib/default-data";
-import type { WorkspaceData } from "@/lib/types";
+import { sampleWorkspaceData } from "@/test/sample-data";
+import { UNSAVED_KEY } from "@/lib/default-data";
+import type { Task, WorkspaceData } from "@/lib/types";
 import {
   ITEMS_COLLECTION,
   ITEMS_SCHEMA_VERSION,
+  PRIVATE_ITEMS_COLLECTION,
   REQUESTS_COLLECTION,
   toStoredItems,
   type StoredItem,
@@ -54,9 +56,17 @@ export function privateWorkspaceDocPath(
   return `private_workspaces/${workspaceId}_${user.uid}`;
 }
 
-/** The item documents currently in storage, keyed by id. */
+/** Where private items shared with specific people are kept. */
+export function privateItemsPath(workspaceId = TEST_WORKSPACE_ID) {
+  return `${workspaceDocPath(workspaceId)}/${PRIVATE_ITEMS_COLLECTION}`;
+}
+
+/** The item documents currently in storage, from both collections, keyed by id. */
 export function readStoredItems(workspaceId = TEST_WORKSPACE_ID) {
-  return listDocs(itemsCollectionPath(workspaceId)) as Map<string, StoredItem>;
+  return new Map([
+    ...listDocs(itemsCollectionPath(workspaceId)),
+    ...listDocs(privateItemsPath(workspaceId)),
+  ]) as Map<string, StoredItem>;
 }
 
 /**
@@ -112,11 +122,11 @@ function memberMap(user: FakeUser) {
  * rendering so the store's first auth callback already sees the user.
  */
 export function signInWithWorkspace(
-  data: Partial<WorkspaceData> = defaultWorkspaceData,
+  data: Partial<WorkspaceData> = sampleWorkspaceData,
   user: FakeUser = testUser,
   workspaceId = TEST_WORKSPACE_ID,
 ) {
-  const content: WorkspaceData = ownItems({ ...defaultWorkspaceData, ...data }, user.uid);
+  const content: WorkspaceData = ownItems({ ...sampleWorkspaceData, ...data }, user.uid);
 
   seedUserDoc(user, workspaceId);
   seedDoc(workspaceDocPath(workspaceId), {
@@ -131,7 +141,8 @@ export function signInWithWorkspace(
   });
 
   for (const [id, item] of toStoredItems(content)) {
-    seedDoc(itemDocPath(id, workspaceId), item as unknown as Record<string, unknown>);
+    const path = item.visibility === "private" ? privateItemsPath(workspaceId) : itemsCollectionPath(workspaceId);
+    seedDoc(`${path}/${id}`, item);
   }
 
   for (const request of content.assignmentRequests ?? []) {
@@ -151,11 +162,11 @@ export function signInWithWorkspace(
  * read path.
  */
 export function signInWithLegacyWorkspace(
-  data: Partial<WorkspaceData> = defaultWorkspaceData,
+  data: Partial<WorkspaceData> = sampleWorkspaceData,
   user: FakeUser = testUser,
   workspaceId = TEST_WORKSPACE_ID,
 ) {
-  const content: WorkspaceData = ownItems({ ...defaultWorkspaceData, ...data }, user.uid);
+  const content: WorkspaceData = ownItems({ ...sampleWorkspaceData, ...data }, user.uid);
 
   seedUserDoc(user, workspaceId);
   seedDoc(workspaceDocPath(workspaceId), {
@@ -176,5 +187,58 @@ export function renderWithProvider(ui: ReactElement) {
 
 /** Convenience for assertions that only care about one stored item. */
 export function readItem(itemId: string, workspaceId = TEST_WORKSPACE_ID) {
-  return readDoc(itemDocPath(itemId, workspaceId)) as StoredItem | undefined;
+  return readStoredItems(workspaceId).get(itemId);
 }
+
+/** Marks items as changed in this browser but never confirmed by the server. */
+export function seedUnsaved(ids: string[], user: FakeUser = testUser, workspaceId = TEST_WORKSPACE_ID) {
+  window.localStorage.setItem(
+    UNSAVED_KEY,
+    JSON.stringify({ syncKey: `${workspaceId}_${user.uid}`, ids }),
+  );
+}
+
+/** Call after signInWithWorkspace to make its user a plain member of someone else's workspace. */
+export function giveWorkspaceTo(ownerId: string, user: FakeUser = testUser, workspaceId = TEST_WORKSPACE_ID) {
+  const member = { displayName: null, photoURL: null, joinedAt: new Date(0).toISOString() };
+  seedDoc(workspaceDocPath(workspaceId), {
+    ...readDoc(workspaceDocPath(workspaceId)),
+    ownerId,
+    members: {
+      [ownerId]: { ...member, uid: ownerId, email: `${ownerId}@example.com`, role: "owner" },
+      [user.uid]: { ...member, uid: user.uid, email: user.email, role: "member" },
+    },
+  });
+}
+
+/** Lets pending saves and snapshots finish. */
+export async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+}
+
+export function makeTask(overrides: Partial<Task> & Pick<Task, "id" | "title">): Task {
+  return {
+    description: "",
+    priority: "medium",
+    status: "to do",
+    dueDate: null,
+    projectId: null,
+    completed: false,
+    assigneeIds: [],
+    ownerId: testUser.uid,
+    visibility: "public",
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+    ...overrides,
+  };
+}
+
+export const emptyContent = {
+  tasks: [],
+  projects: [],
+  notes: [],
+  links: [],
+  trash: { tasks: [], projects: [], notes: [], links: [] },
+};

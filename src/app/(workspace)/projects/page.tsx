@@ -22,6 +22,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Select } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
+import { ScopeFilter, type Scope } from "@/components/workspace/scope-filter";
 import { AttributionRow } from "@/components/workspace/attribution-row";
 import { getProjectStatusTone } from "@/lib/presentation";
 import type { Project } from "@/lib/types";
@@ -32,9 +33,18 @@ import { formatDate, safeLower } from "@/lib/utils";
 import { DetailDialog } from "@/components/workspace/detail-dialog";
 
 export default function ProjectsPage() {
-  const { data, user, searchQuery, createProject, updateProject, deleteProjects } =
-    useWorkHub();
+  const {
+    data,
+    user,
+    canManageItem,
+    openItem,
+    setOpenItem,
+    createProject,
+    updateProject,
+    deleteItems,
+  } = useWorkHub();
   const [localSearch, setLocalSearch] = useState("");
+  const [scope, setScope] = useState<Scope>("everyone");
   const [statusFilter, setStatusFilter] = useState("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
@@ -42,9 +52,11 @@ export default function ProjectsPage() {
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const [selectedDetailId, setSelectedDetailId] = useState<string | null>(null);
 
-  const viewableProjects = filterMineOrAssigned(data.projects, user?.uid);
-  const query = safeLower(`${searchQuery} ${localSearch}`.trim());
-  const projects = viewableProjects.filter((project) => {
+  const scopedProjects = scope === "mine" ? filterMineOrAssigned(data.projects, user?.uid) : data.projects;
+  // An item chosen from search opens as soon as its page does.
+  const detailId = selectedDetailId ?? (openItem?.type === "projects" ? openItem.id : null);
+  const query = safeLower(localSearch.trim());
+  const projects = scopedProjects.filter((project) => {
     const matchesQuery = query
       ? [project.name, project.description]
           .join(" ")
@@ -57,6 +69,9 @@ export default function ProjectsPage() {
     return matchesQuery && matchesStatus;
   });
 
+  // Only what this member may delete can be ticked.
+  const selectable = projects.filter(canManageItem);
+
   const toggleSelection = (id: string) => {
     const next = new Set(selectedIds);
     if (next.has(id)) {
@@ -68,10 +83,10 @@ export default function ProjectsPage() {
   };
 
   const toggleAll = () => {
-    if (selectedIds.size === projects.length) {
+    if (selectedIds.size === selectable.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(projects.map((p) => p.id)));
+      setSelectedIds(new Set(selectable.map((p) => p.id)));
     }
   };
 
@@ -97,12 +112,15 @@ export default function ProjectsPage() {
         searchPlaceholder="Search project name or description"
         totalLabel="project"
         totalCount={projects.length}
-        hasActiveFilters={Boolean(localSearch || statusFilter !== "all")}
+        hasActiveFilters={Boolean(localSearch || scope !== "everyone" || statusFilter !== "all")}
         onReset={() => {
           setLocalSearch("");
+          setScope("everyone");
           setStatusFilter("all");
         }}
         filters={
+          <>
+          <ScopeFilter value={scope} onChange={setScope} />
           <Field label="Status">
             {(fieldProps) => (
               <Select
@@ -118,20 +136,22 @@ export default function ProjectsPage() {
               </Select>
             )}
           </Field>
+          </>
         }
       />
 
-      {projects.length > 0 && (
+      {selectable.length > 0 && (
         <div className="flex items-center gap-2 px-1">
           <Checkbox
-            checked={selectedIds.size === projects.length && projects.length > 0}
+            checked={selectedIds.size === selectable.length}
             onChange={toggleAll}
+            aria-label="Select all"
           />
-          <span className="text-sm font-medium text-[var(--muted)]">Select all visible</span>
+          <span className="text-sm font-medium text-[var(--muted)]">Select all you can delete</span>
         </div>
       )}
 
-      {viewableProjects.length === 0 ? (
+      {data.projects.length === 0 ? (
         <EmptyState
           icon={<FolderIcon className="h-5 w-5" />}
           title="No projects yet"
@@ -159,7 +179,7 @@ export default function ProjectsPage() {
             return (
               <Surface
                 key={project.id}
-                className="p-5 cursor-pointer hover:border-[var(--brand)] transition-colors duration-200"
+                className="p-5 cursor-pointer hover:border-[var(--accent)] transition-colors duration-200"
                 onClick={(e) => {
                   if (
                     (e.target as HTMLElement).closest("button") ||
@@ -174,10 +194,13 @@ export default function ProjectsPage() {
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex gap-4">
                     <div className="pt-1" onClick={(e) => e.stopPropagation()}>
-                      <Checkbox
-                        checked={selectedIds.has(project.id)}
-                        onChange={() => toggleSelection(project.id)}
-                      />
+                      {canManageItem(project) && (
+                        <Checkbox
+                          checked={selectedIds.has(project.id)}
+                          onChange={() => toggleSelection(project.id)}
+                          aria-label={`Select ${project.name}`}
+                        />
+                      )}
                     </div>
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center gap-2">
@@ -206,7 +229,7 @@ export default function ProjectsPage() {
                         setSelectedIds(new Set([project.id]));
                         setIsBulkDeleteOpen(true);
                       }}
-                      canEdit={project.ownerId === user?.uid}
+                      canEdit={canManageItem(project)}
                     />
                   </div>
                 </div>
@@ -288,23 +311,26 @@ export default function ProjectsPage() {
         title={`Delete ${selectedIds.size === 1 ? "project" : "projects"}`}
         description={`Are you sure you want to delete ${
           selectedIds.size === 1 ? "this project" : `${selectedIds.size} projects`
-        }? Related tasks will stay in your list without a project. They will be moved to the Recycle Bin.`}
+        }? Related tasks will stay in your list without a project.`}
         onCancel={() => {
           setIsBulkDeleteOpen(false);
           if (selectedIds.size === 1) setSelectedIds(new Set());
         }}
         onConfirm={() => {
-          deleteProjects(Array.from(selectedIds));
+          deleteItems("projects", Array.from(selectedIds));
           setSelectedIds(new Set());
           setIsBulkDeleteOpen(false);
         }}
       />
 
       <DetailDialog
-        open={Boolean(selectedDetailId)}
-        onClose={() => setSelectedDetailId(null)}
+        open={Boolean(detailId)}
+        onClose={() => {
+          setSelectedDetailId(null);
+          setOpenItem(null);
+        }}
         itemType="project"
-        itemId={selectedDetailId}
+        itemId={detailId}
       />
     </div>
   );

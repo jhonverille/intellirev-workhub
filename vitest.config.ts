@@ -2,6 +2,9 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tsconfigPaths from "vite-tsconfig-paths";
 
+// Behind UTC, where a due date read as UTC midnight falls on the day before.
+process.env.TZ = "America/New_York";
+
 export default defineConfig({
   plugins: [react(), tsconfigPaths()],
   test: {
