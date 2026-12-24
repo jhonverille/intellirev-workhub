@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { STORAGE_KEY, defaultWorkspaceData } from "@/lib/default-data";
+import { STORAGE_KEY } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import type { WorkspaceData } from "@/lib/types";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { getWriteCount, readDoc, seedDoc } from "@/test/fakes/firebase-fake";
@@ -22,7 +23,7 @@ function SettingsHarness() {
         Go dark
       </button>
       <p data-testid="theme">{data.settings.theme}</p>
-      <p data-testid="profile">{data.settings.profileName}</p>
+      <p data-testid="spacing">{data.settings.preferences.compactMode ? "compact" : "roomy"}</p>
     </div>
   );
 }
@@ -30,13 +31,13 @@ function SettingsHarness() {
 function seedLocalCache(settings: WorkspaceData["settings"]) {
   window.localStorage.setItem(
     STORAGE_KEY,
-    JSON.stringify({ ...defaultWorkspaceData, tasks: [], projects: [], notes: [], links: [], settings }),
+    JSON.stringify({ ...sampleWorkspaceData, tasks: [], projects: [], notes: [], links: [], settings }),
   );
 }
 
 describe("personal settings", () => {
   it("writes a theme change to the per-user doc and leaves the shared doc alone", async () => {
-    const sharedSettings = { ...defaultWorkspaceData.settings, theme: "light" as const };
+    const sharedSettings = { ...sampleWorkspaceData.settings, theme: "light" as const };
     seedLocalCache(sharedSettings);
     signInWithWorkspace({ tasks: [], settings: sharedSettings });
 
@@ -61,7 +62,7 @@ describe("personal settings", () => {
     // The public doc echoes before the private write lands. Re-adopting settings
     // from every snapshot made the two listeners flip the value back and forth,
     // writing on each flip until the process ran out of memory.
-    const sharedSettings = { ...defaultWorkspaceData.settings, theme: "light" as const };
+    const sharedSettings = { ...sampleWorkspaceData.settings, theme: "light" as const };
     seedLocalCache(sharedSettings);
     signInWithWorkspace({ tasks: [], settings: sharedSettings });
 
@@ -85,15 +86,15 @@ describe("personal settings", () => {
   });
 
   it("prefers the member's own stored settings over the workspace's", async () => {
-    seedLocalCache({ ...defaultWorkspaceData.settings, theme: "system" });
+    seedLocalCache({ ...sampleWorkspaceData.settings, theme: "system" });
     signInWithWorkspace({
       tasks: [],
-      settings: { ...defaultWorkspaceData.settings, theme: "light", profileName: "Workspace default" },
+      settings: { ...sampleWorkspaceData.settings, theme: "light" },
     });
     seedDoc(privateWorkspaceDocPath(), {
-      ...defaultWorkspaceData,
+      ...sampleWorkspaceData,
       tasks: [],
-      settings: { ...defaultWorkspaceData.settings, theme: "dark", profileName: "My name" },
+      settings: { ...sampleWorkspaceData.settings, theme: "dark", preferences: { ...sampleWorkspaceData.settings.preferences, compactMode: true } },
     });
 
     renderWithProvider(<SettingsHarness />);
@@ -101,6 +102,6 @@ describe("personal settings", () => {
     await waitFor(() => {
       expect(screen.getByTestId("theme")).toHaveTextContent("dark");
     });
-    expect(screen.getByTestId("profile")).toHaveTextContent("My name");
+    expect(screen.getByTestId("spacing")).toHaveTextContent("compact");
   });
 });

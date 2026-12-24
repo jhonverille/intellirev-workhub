@@ -1,3 +1,5 @@
+import type { WorkspaceData } from "@/lib/types";
+
 /**
  * Single definition of who may see a private workspace item.
  *
@@ -69,4 +71,50 @@ export function canEmptyFromTrash(
 ): boolean {
   // An ownerless private item is visible to nobody, so never clear it unseen.
   return item.ownerId ? item.ownerId === userId : item.visibility !== "private";
+}
+
+/**
+ * Who may edit, bin, restore or permanently delete an item: its owner, or for
+ * items that are not private, also the workspace owner, so work left behind by
+ * someone who has gone is not stuck. An item with no owner (from older versions)
+ * can be managed by anyone. firestore.rules enforce the same (managesItem).
+ */
+export function canManage(
+  item: VisibilityScoped,
+  userId: string | null | undefined,
+  isWorkspaceOwner = false,
+): boolean {
+  if (!userId) return false;
+  if (item.ownerId === userId) return true;
+  return item.visibility !== "private" && (isWorkspaceOwner || !item.ownerId);
+}
+
+/** Who may move an item along and comment on it: also the people assigned to it. */
+export function canContribute(
+  item: VisibilityScoped,
+  userId: string | null | undefined,
+  isWorkspaceOwner = false,
+): boolean {
+  return canManage(item, userId, isWorkspaceOwner) || isMineOrAssigned(item, userId);
+}
+
+/** The workspace without other people's private items. All screens get this. */
+export function viewableWorkspace(
+  data: WorkspaceData,
+  userId: string | null | undefined,
+): WorkspaceData {
+  const only = <T extends VisibilityScoped>(items: T[]) => filterViewable(items, userId);
+  return {
+    ...data,
+    tasks: only(data.tasks),
+    projects: only(data.projects),
+    notes: only(data.notes),
+    links: only(data.links),
+    trash: {
+      tasks: only(data.trash.tasks),
+      projects: only(data.trash.projects),
+      notes: only(data.trash.notes),
+      links: only(data.trash.links),
+    },
+  };
 }

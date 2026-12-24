@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { STORAGE_KEY, defaultWorkspaceData } from "@/lib/default-data";
+import { STORAGE_KEY } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import type { AssignmentRequest, Task, WorkspaceData } from "@/lib/types";
 import { useWorkHub } from "@/lib/work-hub-store";
 import {
@@ -82,7 +83,7 @@ function seedLocalCache() {
   window.localStorage.setItem(
     STORAGE_KEY,
     JSON.stringify({
-      ...defaultWorkspaceData,
+      ...sampleWorkspaceData,
       id: TEST_WORKSPACE_ID,
       tasks: [],
       projects: [],
@@ -120,7 +121,7 @@ describe("assignment requests", () => {
     expect(getWriteCount(workspaceDocPath())).toBe(0);
   });
 
-  it("answering one request leaves another member's request untouched", async () => {
+  it("answering one request leaves another member's request untouched, and hides it", async () => {
     // The reason for the move: answering used to rewrite the whole array, so a
     // request that arrived in between could be wiped out by the response.
     seedLocalCache();
@@ -135,8 +136,11 @@ describe("assignment requests", () => {
     renderWithProvider(<Harness />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("request-ids")).toHaveTextContent("req-mine,req-theirs");
+      expect(screen.getByTestId("request-ids")).toHaveTextContent("req-mine");
     });
+
+    // A request names its item, which may be private to the people involved.
+    expect(screen.getByTestId("request-ids")).not.toHaveTextContent("req-theirs");
 
     await user.click(screen.getByRole("button", { name: "Accept mine" }));
 
@@ -240,7 +244,7 @@ describe("assignment requests", () => {
       workspaceIds: [TEST_WORKSPACE_ID],
     });
     seedDoc(workspaceDocPath(), {
-      ...defaultWorkspaceData,
+      ...sampleWorkspaceData,
       ...content,
       id: TEST_WORKSPACE_ID,
       ownerId: testUser.uid,

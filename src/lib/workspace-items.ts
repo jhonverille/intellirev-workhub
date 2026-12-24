@@ -12,7 +12,7 @@
  * holds the pure translation between that storage shape and the in-memory
  * `WorkspaceData` the app renders, plus the diff that decides what to write.
  */
-import type { Note, Project, QuickLink, Task, WorkspaceData } from "@/lib/types";
+import type { ItemUpdate, WorkspaceData } from "@/lib/types";
 
 export type ItemKind = "task" | "project" | "note" | "link";
 
@@ -21,10 +21,23 @@ export type StoredItem = {
   id: string;
   kind: ItemKind;
   deleted: boolean;
+  visibility?: "public" | "private";
+  ownerId?: string;
+  assigneeIds?: string[];
+  updates?: ItemUpdate[];
   [field: string]: unknown;
 };
 
 export const ITEMS_COLLECTION = "items";
+
+/**
+ * Private items shared with specific people. They need a collection of their own
+ * because every member's client reads the whole of `items`: firestore.rules can
+ * only hide a document from someone if their client never has to ask for it.
+ */
+export const PRIVATE_ITEMS_COLLECTION = "private_items";
+
+export type ItemCollection = typeof ITEMS_COLLECTION | typeof PRIVATE_ITEMS_COLLECTION;
 
 /**
  * Assignment requests, one document each. They were an array on the workspace
@@ -35,13 +48,6 @@ export const REQUESTS_COLLECTION = "requests";
 
 /** Workspaces carrying this version keep their content in the subcollection. */
 export const ITEMS_SCHEMA_VERSION = 2;
-
-type KindMap = {
-  task: Task;
-  project: Project;
-  note: Note;
-  link: QuickLink;
-};
 
 const KIND_TO_ACTIVE_FIELD: Record<ItemKind, keyof Pick<WorkspaceData, "tasks" | "projects" | "notes" | "links">> = {
   task: "tasks",
@@ -187,6 +193,115 @@ export function diffItems(
   return { writes, deletes };
 }
 
+/** What storage holds, per collection, limited to what this member may see. */
+export type RemoteItems = Record<ItemCollection, Map<string, StoredItem>>;
+
+export function noRemoteItems(): RemoteItems {
+  return { [ITEMS_COLLECTION]: new Map(), [PRIVATE_ITEMS_COLLECTION]: new Map() };
+}
+
+export function allRemoteItems(remote: RemoteItems): Map<string, StoredItem> {
+  return new Map([...remote[ITEMS_COLLECTION], ...remote[PRIVATE_ITEMS_COLLECTION]]);
+}
+
+export type ItemWrite = {
+  collection: ItemCollection;
+  item: StoredItem;
+  /** The stored version, when this changes one rather than adding it. */
+  existing?: StoredItem;
+  /** The collection to remove it from in the same write, when it changes place. */
+  movedFrom?: ItemCollection;
+};
+
+/**
+ * `diffItems` across both collections. Older versions kept private items in
+ * `items`, where every member could read them; the owner's client moves its own.
+ * Nobody else may delete the old copy, so for them it stays where it is.
+ */
+export function planItemWrites(
+  desired: Map<string, StoredItem>,
+  remote: RemoteItems,
+  userId: string,
+): { writes: ItemWrite[]; deletes: Array<{ collection: ItemCollection; id: string }> } {
+  const placed = noRemoteItems();
+  for (const [id, item] of desired) {
+    const isPrivate =
+      item.visibility === "private" &&
+      (item.ownerId === userId || !remote[ITEMS_COLLECTION].has(id));
+    placed[isPrivate ? PRIVATE_ITEMS_COLLECTION : ITEMS_COLLECTION].set(id, item);
+  }
+
+  const writes: ItemWrite[] = [];
+  const deletes: Array<{ collection: ItemCollection; id: string }> = [];
+  for (const collection of [ITEMS_COLLECTION, PRIVATE_ITEMS_COLLECTION] as const) {
+    const diff = diffItems(placed[collection], remote[collection]);
+    for (const item of diff.writes) {
+      writes.push({ collection, item, existing: remote[collection].get(item.id) });
+    }
+    for (const id of diff.deletes) deletes.push({ collection, id });
+  }
+
+  // A move is one write, so a failure cannot leave the item in neither place.
+  const remaining = deletes.filter(({ collection, id }) => {
+    const move = writes.find((write) => write.item.id === id && write.collection !== collection);
+    if (move) move.movedFrom = collection;
+    return !move;
+  });
+
+  return { writes, deletes: remaining };
+}
+
+export type FieldChanges = {
+  set: Record<string, unknown>;
+  remove: string[];
+  /** Comments to append, so two people posting at once both keep theirs. */
+  newUpdates: ItemUpdate[];
+};
+
+/**
+ * Only the fields that differ. Saving whole items would put back the old value
+ * of every field somebody else had just changed.
+ */
+export function changedFields(existing: StoredItem, wanted: StoredItem): FieldChanges {
+  const changes: FieldChanges = { set: {}, remove: [], newUpdates: [] };
+
+  for (const key of new Set([...Object.keys(existing), ...Object.keys(wanted)])) {
+    if (stableValue(existing[key]) === stableValue(wanted[key])) continue;
+
+    if (key === "updates") {
+      const before = updatesOf(existing);
+      const after = updatesOf(wanted);
+      if (before.every((update, index) => stableValue(update) === stableValue(after[index]))) {
+        changes.newUpdates = after.slice(before.length);
+        continue;
+      }
+    }
+
+    if (wanted[key] === undefined) changes.remove.push(key);
+    else changes.set[key] = wanted[key];
+  }
+
+  return changes;
+}
+
+function updatesOf(item: object | undefined): ItemUpdate[] {
+  return (item as { updates?: ItemUpdate[] } | undefined)?.updates ?? [];
+}
+
+/**
+ * `local` with any comments only `stored` has. Comments are never edited or
+ * removed, so one missing locally is always one that has not arrived yet.
+ */
+export function withStoredUpdates<T extends { id: string }>(local: T, stored: object | undefined): T {
+  const mine = updatesOf(local);
+  const theirs = updatesOf(stored);
+  const missing = theirs.filter((update) => !mine.some((own) => own.id === update.id));
+  if (missing.length === 0) return local;
+
+  const added = mine.filter((own) => !theirs.some((update) => update.id === own.id));
+  return { ...local, updates: [...theirs, ...added] };
+}
+
 /** Field-by-field comparison; key order in a Firestore document is not stable. */
 export function sameItem(left: StoredItem, right: StoredItem): boolean {
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
@@ -212,15 +327,10 @@ function stableValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Kept only so the compiler enforces that every kind maps to a domain type. */
-export type ItemFor<K extends ItemKind> = KindMap[K];
-
 const COLLECTION_FIELDS = ["tasks", "projects", "notes", "links"] as const;
 type CollectionField = (typeof COLLECTION_FIELDS)[number];
 
-export type ItemCollections = Collections;
-
-type AnyItem = { id: string };
+type AnyItem = { id: string; updatedAt?: string };
 
 export type CombineOptions = {
   /**
@@ -259,11 +369,22 @@ export function combineCollections(
       for (const item of items) map.set(item.id, item);
     };
 
-    // Remote truth first: shared storage, then this member's private items.
+    // Remote truth first: shared storage, then this member's private items. An
+    // item on its way from one to the other is briefly in both; the newer copy
+    // counts, or the change of sharing would be undone.
     place(active, shared[field] as readonly AnyItem[]);
     place(trashed, shared.trash[field] as readonly AnyItem[]);
-    place(active, privateSide[field] as readonly AnyItem[]);
-    place(trashed, privateSide.trash[field] as readonly AnyItem[]);
+    const placePrivate = (map: Map<string, AnyItem>, items: readonly AnyItem[]) => {
+      for (const item of items) {
+        const sharedCopy = active.get(item.id) ?? trashed.get(item.id);
+        if (sharedCopy && (item.updatedAt ?? "") <= (sharedCopy.updatedAt ?? "")) continue;
+        active.delete(item.id);
+        trashed.delete(item.id);
+        map.set(item.id, item);
+      }
+    };
+    placePrivate(active, privateSide[field] as readonly AnyItem[]);
+    placePrivate(trashed, privateSide.trash[field] as readonly AnyItem[]);
 
     if (options.retainUnknownLocals) {
       for (const item of local[field] as readonly AnyItem[]) {
@@ -296,10 +417,11 @@ export function combineCollections(
           continue;
         }
 
+        const stored = active.get(id) ?? trashed.get(id);
         active.delete(id);
         trashed.delete(id);
-        if (pendingTrashed) trashed.set(id, pendingTrashed);
-        else if (pendingActive) active.set(id, pendingActive);
+        if (pendingTrashed) trashed.set(id, withStoredUpdates(pendingTrashed, stored));
+        else if (pendingActive) active.set(id, withStoredUpdates(pendingActive, stored));
       }
     }
 

@@ -133,7 +133,7 @@ export function ProjectForm({
         </Field>
       </div>
 
-      <Field label="Assignees" hint="Select team members to assign to this project.">
+      <Field label="Assignees" hint="People are assigned once they accept. Removing someone takes effect when you save.">
           {() => (
             <div className="grid gap-2 sm:grid-cols-2 mt-2">
               {members.filter((m) => m.uid !== user?.uid).length === 0 && (
@@ -153,7 +153,14 @@ export function ProjectForm({
                     </div>
                     
                     {isAssigned ? (
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--success)] bg-[var(--success-faint)] px-2 py-1 rounded">Assigned</span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`Remove ${member.displayName || member.email}`}
+                        onClick={() => setAssigneeIds(assigneeIds.filter((uid) => uid !== member.uid))}
+                      >
+                        Remove
+                      </Button>
                     ) : pendingRequest ? (
                       <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--accent-faint)] px-2 py-1 rounded">Pending</span>
                     ) : (

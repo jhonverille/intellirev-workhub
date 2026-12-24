@@ -10,6 +10,7 @@ import {
   LogOut, 
   User as UserIcon, 
   Cloud, 
+  CloudOff,
   RefreshCw,
   Settings,
   AlertCircle,
@@ -17,7 +18,7 @@ import {
 } from "lucide-react";
 
 export function UserButton() {
-  const { user, signIn, signOut, isSyncing, authError, clearAuthError, isAuthenticating } = useWorkHub();
+  const { user, signIn, signOut, isSyncing, isOnline, saveError, authError, clearAuthError, isAuthenticating } = useWorkHub();
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -30,6 +31,15 @@ export function UserButton() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  const saveStatus = !isOnline
+    ? "Offline"
+    : isSyncing
+      ? "Saving"
+      : saveError
+        ? "Not saved"
+        : "Saved";
+  const hasSaveProblem = saveStatus === "Offline" || saveStatus === "Not saved";
 
   const formatAuthError = (error: string | null) => {
     if (!error) return null;
@@ -69,7 +79,7 @@ export function UserButton() {
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="absolute top-full mt-2 right-0 w-64 p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs shadow-lg z-50 flex gap-2 items-start"
+              className="absolute top-full mt-2 right-0 w-64 max-w-[80vw] p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs shadow-lg z-50 flex gap-2 items-start"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="flex-1">
@@ -122,13 +132,19 @@ export function UserButton() {
             {user.displayName || "User"}
           </span>
           <div className="flex items-center gap-1 mt-0.5">
-            {isSyncing ? (
+            {hasSaveProblem ? (
+              <CloudOff className="w-2.5 h-2.5 text-warning" />
+            ) : isSyncing ? (
               <RefreshCw className="w-2.5 h-2.5 text-primary animate-spin" />
             ) : (
               <Cloud className="w-2.5 h-2.5 text-success" />
             )}
-            <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-bold">
-              {isSyncing ? "Syncing" : "Synced"}
+            <span
+              className={`text-[10px] uppercase tracking-wider font-bold ${
+                hasSaveProblem ? "text-warning" : "text-muted-foreground"
+              }`}
+            >
+              {saveStatus}
             </span>
           </div>
         </div>
@@ -163,26 +179,19 @@ export function UserButton() {
             </div>
 
             <div className="p-2">
-              <div className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-widest mt-1">
-                Workspace
-              </div>
-              <div className="flex items-center justify-between px-3 py-2 rounded-lg hover:bg-muted transition-colors group cursor-default">
-                <div className="flex items-center gap-3">
-                  <Cloud className="w-4 h-4 text-primary" />
-                  <span className="text-sm">Real-time Sync</span>
-                </div>
-                <div className="w-2 h-2 rounded-full bg-success shadow-[0_0_8px_rgba(34,197,94,0.5)]" />
-              </div>
-              
-              <div className="h-px bg-border my-2 mx-2" />
-              
+              {!isOnline && (
+                <p className="px-3 py-2 text-xs leading-5 text-muted-foreground">
+                  You are offline. Keep this page open and your changes will be saved when you
+                  reconnect.
+                </p>
+              )}
               <Link 
                 href="/settings"
                 onClick={() => setIsOpen(false)}
                 className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-muted transition-all text-left cursor-pointer active:scale-[0.98]"
               >
                 <Settings className="w-4 h-4 text-muted-foreground" />
-                <span className="text-sm font-medium">Account Settings</span>
+                <span className="text-sm font-medium">Settings</span>
               </Link>
               
               <button

@@ -78,6 +78,9 @@
   --color-primary: var(--accent);
   --color-primary-foreground: var(--accent-foreground);
   --color-destructive: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-muted-foreground: var(--muted);
 }
 
 * {

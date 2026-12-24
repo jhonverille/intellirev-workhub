@@ -8,10 +8,10 @@ Work Hub is a collaborative productivity workspace built with Next.js, TypeScrip
 - **Task & Project Management**: Track progress with deadlines, priorities, and assignees
 - **Calendar View**: Interactive timeline to visualize upcoming deadlines
 - **Markdown Notes**: Rich-text note taking with live preview and syntax highlighting
-- **Team Collaboration**: Invite team members via links, role-based access (owner / assignee)
-- **Recycle Bin**: Restore accidentally deleted tasks, projects, notes, and links
-- **Data Portability**: Backup and restore your entire workspace via JSON exports
-- **Settings**: Personalized theme, profile, and preferences
+- **Team Collaboration**: One-time invite links, removing members, and several workspaces per person
+- **Trash**: Restore accidentally deleted tasks, projects, notes, and links
+- **Backups**: Export what you can see as JSON; the workspace owner can restore from a file
+- **Settings**: Personal theme and list preferences
 - **Real-time Sync**: Workspace data synced via Firestore with offline `localStorage` fallback
 - **Authentication**: Google sign-in via Firebase Auth
 
@@ -32,6 +32,7 @@ npm run build      # Build for production
 npm run start      # Start production server
 npm run lint       # Lint code
 npm run test       # Run unit tests (Vitest)
+npm run test:rules # Test the security rules in the Firestore emulator (needs Java 21)
 ```
 
 ## Project structure
@@ -39,7 +40,6 @@ npm run test       # Run unit tests (Vitest)
 ```text
 src/
   app/
-    (marketing)/        Landing page
     (workspace)/        Dashboard and all app pages
     invite/             Workspace invite acceptance flow
   components/
@@ -54,25 +54,33 @@ src/
     utils.ts            Formatting and small helpers
     visibility.ts       Who may see a private item (one definition)
     workspace-items.ts  Item-document storage shape, merge and diff
+    workspaces.ts       Creating, joining, leaving, and renaming workspaces
     work-hub-store.tsx  Client-side store, Firestore sync, and auth
 ```
 
 ## Data model
 
-Firestore holds three things per workspace:
+Firestore holds these per workspace:
 
-- `workspaces/{id}` — name, members, pending assignment requests, and
-  `schemaVersion`. Only the owner may change membership or the schema flag.
+- `workspaces/{id}` — name, members, and `schemaVersion`. Only the owner may
+  change these, except that members can join with an invite and leave.
 - `workspaces/{id}/items/{itemId}` — shared tasks, projects, notes, and links,
   one document each, tagged with `kind` and a `deleted` flag for the recycle bin.
   One document per item means two members editing different items never write the
   same document.
+- `workspaces/{id}/private_items/{itemId}` — private items shared with specific
+  people. Only the owner of the item and those people can read them.
+- `workspaces/{id}/requests/{requestId}` — pending assignment requests, readable by
+  the two people involved.
 - `private_workspaces/{id}_{uid}` — that member's private items and their
-  personal settings (theme, profile, list preferences).
+  personal settings (theme, list preferences).
 
 Workspaces written by older builds kept all content in arrays on the workspace
 document. They are read as-is until the owner next opens them, at which point the
 content is copied into item documents and `schemaVersion` is set to 2.
+
+An item can be edited and deleted by its owner, and by the workspace owner if it is
+not private. People assigned to it can change its status and comment.
 
 Security rules are enforced server-side and are the only access control in the
 app, since the client is a static export. After changing `firestore.rules`:

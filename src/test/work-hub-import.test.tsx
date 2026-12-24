@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { STORAGE_KEY, defaultWorkspaceData } from "@/lib/default-data";
+import { STORAGE_KEY } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { renderWithProvider, signInWithWorkspace, testUser } from "@/test/test-utils";
 
@@ -24,7 +25,7 @@ const partialExport = {
   projects: [],
   notes: [],
   links: [],
-  settings: defaultWorkspaceData.settings,
+  settings: sampleWorkspaceData.settings,
   // A different workspace's identity, as a real export file would carry.
   id: "other-workspace",
   ownerId: "someone-else",
@@ -32,13 +33,13 @@ const partialExport = {
 };
 
 function ImportHarness() {
-  const { data, initialized, replaceData } = useWorkHub();
+  const { data, initialized, importData } = useWorkHub();
 
   if (!initialized) return <p>Loading</p>;
 
   return (
     <div>
-      <button type="button" onClick={() => replaceData(partialExport as never)}>
+      <button type="button" onClick={() => importData(partialExport as never)}>
         Import
       </button>
       <p data-testid="tasks">{data.tasks.map((task) => task.title).join(",")}</p>
@@ -53,7 +54,7 @@ describe("importing a workspace export", () => {
   beforeEach(() => {
     window.localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ ...defaultWorkspaceData, tasks: [] }),
+      JSON.stringify({ ...sampleWorkspaceData, tasks: [] }),
     );
     signInWithWorkspace({ tasks: [] });
   });

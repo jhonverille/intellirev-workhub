@@ -69,8 +69,6 @@ export type QuickLink = {
 
 export type WorkspaceSettings = {
   theme: ThemePreference;
-  profileName: string;
-  profileRole: string;
   preferences: {
     compactMode: boolean;
     showCompletedTasks: boolean;
@@ -89,24 +87,6 @@ export type Member = {
   joinedAt: string;
   /** Invite that admitted this member. firestore.rules verifies it on join. */
   inviteId?: string;
-};
-
-export type Workspace = {
-  id: string;
-  name: string;
-  description?: string;         // short team bio shown in Directory
-  ownerId: string;
-  members: Record<string, Member>;
-  createdAt: string;
-  updatedAt: string;
-  settings: WorkspaceSettings; // Or keep this separated
-};
-
-export type UserDoc = {
-  uid: string;
-  email: string;
-  currentWorkspaceId: string;
-  workspaceIds: string[];
 };
 
 export type WorkspaceData = {

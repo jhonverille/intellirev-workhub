@@ -1,37 +1,111 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sidebar } from "@/components/sidebar";
 import { TopNav } from "@/components/top-nav";
 import { TopProgressBar } from "@/components/top-progress-bar";
 import { Surface } from "@/components/ui/surface";
+import { UserButton } from "@/components/user-button";
 import { useWorkHub } from "@/lib/work-hub-store";
+import { createWorkspace, switchWorkspace } from "@/lib/workspaces";
+import { Button } from "@/components/ui/button";
 import { RotateCcwIcon, XIcon } from "@/components/icons";
-import { useEffect } from "react";
+
+/** Replaces the page: without a loaded workspace, nothing done on it would be saved. */
+function WorkspaceUnavailable() {
+  const { user, signOut, workspaceLoadError, workspaces } = useWorkHub();
+  const [isCreating, setIsCreating] = useState(false);
+
+  return (
+    <Surface role="alert" className="mx-auto w-full max-w-md space-y-4 p-8 text-center">
+      <h2 className="text-xl font-semibold text-[var(--foreground)]">Workspace unavailable</h2>
+      <p className="text-sm leading-6 text-[var(--muted)]">{workspaceLoadError}</p>
+      <div className="flex flex-col gap-2">
+        <Button onClick={() => window.location.reload()}>Try again</Button>
+        {user &&
+          workspaces.map((workspace) => (
+            <Button
+              key={workspace.id}
+              variant="secondary"
+              onClick={() => void switchWorkspace(user.uid, workspace.id)}
+            >
+              Open {workspace.name}
+            </Button>
+          ))}
+        {user && (
+          <Button
+            variant="ghost"
+            disabled={isCreating}
+            onClick={() => {
+              setIsCreating(true);
+              void createWorkspace(user, "My Workspace").finally(() => setIsCreating(false));
+            }}
+          >
+            Create a new workspace
+          </Button>
+        )}
+        <Button variant="ghost" onClick={() => void signOut()}>
+          Sign out
+        </Button>
+      </div>
+    </Surface>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     initialized,
     storageError,
-    lastDeletedItem,
-    setLastDeletedItem,
+    user,
+    data,
+    currentWorkspaceId,
+    workspaceLoadError,
+    saveError,
+    clearSaveError,
+    lastDeletion,
+    clearLastDeletion,
     undoLastDeletion,
   } = useWorkHub();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const pathname = usePathname();
 
+  const clearDeletionRef = useRef(clearLastDeletion);
   useEffect(() => {
-    if (lastDeletedItem) {
-      const timer = setTimeout(() => {
-        setLastDeletedItem(null);
-      }, 5000);
-      return () => clearTimeout(timer);
-    }
-  }, [lastDeletedItem, setLastDeletedItem]);
+    clearDeletionRef.current = clearLastDeletion;
+  }, [clearLastDeletion]);
 
-  if (!initialized) {
+  useEffect(() => {
+    if (!lastDeletion) return;
+    const timer = setTimeout(() => clearDeletionRef.current(), 8000);
+    return () => clearTimeout(timer);
+  }, [lastDeletion]);
+
+  // The browser's copy is shown straight away, unless it is of another workspace.
+  const isLoading =
+    !initialized || (!workspaceLoadError && data.id !== currentWorkspaceId);
+
+  if (initialized && !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-6">
+        <Surface className="w-full max-w-lg p-8">
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--foreground)]">
+            Sign in to Work Hub
+          </h1>
+          <p className="mb-6 mt-2 text-sm leading-6 text-[var(--muted)]">
+            Tasks, projects, notes and links for you and your team. Your work is saved to your
+            account, so you need to sign in first.
+          </p>
+          <div className="flex">
+            <UserButton />
+          </div>
+        </Surface>
+      </div>
+    );
+  }
+
+  if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-6">
         <Surface className="w-full max-w-lg p-8">
@@ -42,8 +116,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Getting your hub ready
           </h1>
           <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
-            Pulling in your saved tasks, projects, notes, and links from local
-            storage.
+            Loading your tasks, projects, notes and links.
           </p>
         </Surface>
       </div>
@@ -74,14 +147,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <TopNav onOpenSidebar={() => setSidebarOpen(true)} />
           <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
-            {storageError ? (
-              <Surface className="mb-6 border-[color-mix(in_srgb,var(--warning)_20%,var(--line))] bg-[var(--warning-soft)] p-4">
-                <p className="text-sm font-medium text-[var(--warning)]">
-                  {storageError}
-                </p>
-              </Surface>
-            ) : null}
-            
+            {[saveError, storageError].map((message) =>
+              message ? (
+                <Surface
+                  key={message}
+                  role="alert"
+                  className="mb-6 flex items-center justify-between gap-4 border-[color-mix(in_srgb,var(--warning)_20%,var(--line))] bg-[var(--warning-soft)] p-4"
+                >
+                  <p className="text-sm font-medium text-[var(--warning)]">{message}</p>
+                  {message === saveError && (
+                    <button
+                      onClick={clearSaveError}
+                      aria-label="Dismiss"
+                      className="shrink-0 rounded-lg p-1 text-[var(--warning)]"
+                    >
+                      <XIcon className="h-4 w-4" />
+                    </button>
+                  )}
+                </Surface>
+              ) : null,
+            )}
+
             <div className="mx-auto w-full max-w-[1240px]">
               <motion.div
                 key={pathname}
@@ -89,7 +175,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18, ease: "easeOut" }}
               >
-                {children}
+                {workspaceLoadError ? <WorkspaceUnavailable /> : children}
               </motion.div>
             </div>
           </main>
@@ -97,7 +183,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <AnimatePresence>
-        {lastDeletedItem && (
+        {lastDeletion && (
           <motion.div
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -105,7 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 sm:bottom-10"
           >
             <div className="flex items-center gap-4 rounded-2xl bg-[var(--foreground)] px-4 py-3 text-[var(--background)] shadow-2xl backdrop-blur-xl">
-              <p className="text-sm font-medium">Deleted item moved to Trash</p>
+              <p className="text-sm font-medium">{lastDeletion.ids.length === 1 ? "Item" : `${lastDeletion.ids.length} items`} moved to Trash</p>
               <div className="h-4 w-px bg-[var(--background)] opacity-20" />
               <div className="flex items-center gap-1">
                 <button
@@ -116,7 +202,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   Undo
                 </button>
                 <button
-                  onClick={() => setLastDeletedItem(null)}
+                  onClick={clearLastDeletion}
+                  aria-label="Dismiss"
                   className="flex h-7 w-7 items-center justify-center rounded-lg transition hover:bg-[rgba(255,255,255,0.1)]"
                 >
                   <XIcon className="h-4 w-4" />

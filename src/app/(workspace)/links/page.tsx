@@ -26,8 +26,7 @@ import { useWorkHub } from "@/lib/work-hub-store";
 import { safeLower } from "@/lib/utils";
 
 export default function QuickLinksPage() {
-  const { data, user, userRole, searchQuery, createLink, updateLink, deleteLinks } = useWorkHub();
-  const isOwner = userRole === "owner";
+  const { data, canManageItem, createLink, updateLink, deleteItems } = useWorkHub();
   const [localSearch, setLocalSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -36,7 +35,7 @@ export default function QuickLinksPage() {
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
 
   const categories = Array.from(new Set(data.links.map((link) => link.category))).sort();
-  const query = safeLower(`${searchQuery} ${localSearch}`.trim());
+  const query = safeLower(localSearch.trim());
   const links = data.links.filter((link) => {
     const matchesQuery = query
       ? [link.title, link.url, link.category]
@@ -50,6 +49,9 @@ export default function QuickLinksPage() {
     return matchesQuery && matchesCategory;
   });
 
+  // Only what this member may delete can be ticked.
+  const selectable = links.filter(canManageItem);
+
   const toggleSelection = (id: string) => {
     const next = new Set(selectedIds);
     if (next.has(id)) {
@@ -61,10 +63,10 @@ export default function QuickLinksPage() {
   };
 
   const toggleAll = () => {
-    if (selectedIds.size === links.length) {
+    if (selectedIds.size === selectable.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(links.map((l) => l.id)));
+      setSelectedIds(new Set(selectable.map((l) => l.id)));
     }
   };
 
@@ -112,13 +114,14 @@ export default function QuickLinksPage() {
         }
       />
 
-      {links.length > 0 && (
+      {selectable.length > 0 && (
         <div className="flex items-center gap-2 px-1">
           <Checkbox
-            checked={selectedIds.size === links.length && links.length > 0}
+            checked={selectedIds.size === selectable.length}
             onChange={toggleAll}
+            aria-label="Select all"
           />
-          <span className="text-sm font-medium text-[var(--muted)]">Select all visible</span>
+          <span className="text-sm font-medium text-[var(--muted)]">Select all you can delete</span>
         </div>
       )}
 
@@ -146,10 +149,13 @@ export default function QuickLinksPage() {
               <div className="flex items-start justify-between gap-4">
                 <div className="flex gap-4">
                   <div className="pt-1">
-                    <Checkbox
-                      checked={selectedIds.has(link.id)}
-                      onChange={() => toggleSelection(link.id)}
-                    />
+                    {canManageItem(link) && (
+                      <Checkbox
+                        checked={selectedIds.has(link.id)}
+                        onChange={() => toggleSelection(link.id)}
+                        aria-label={`Select ${link.title}`}
+                      />
+                    )}
                   </div>
                   <div className="space-y-3">
                     <div className="space-y-1">
@@ -177,7 +183,7 @@ export default function QuickLinksPage() {
                   setSelectedIds(new Set([link.id]));
                   setIsBulkDeleteOpen(true);
                 }}
-                canEdit={isOwner || link.ownerId === user?.uid}
+                canEdit={canManageItem(link)}
               />
             </div>
             </Surface>
@@ -234,13 +240,13 @@ export default function QuickLinksPage() {
         title={`Delete ${selectedIds.size === 1 ? "link" : "links"}`}
         description={`Are you sure you want to delete ${
           selectedIds.size === 1 ? "this link" : `${selectedIds.size} links`
-        }? They will be moved to the Recycle Bin.`}
+        }?`}
         onCancel={() => {
           setIsBulkDeleteOpen(false);
           if (selectedIds.size === 1) setSelectedIds(new Set());
         }}
         onConfirm={() => {
-          deleteLinks(Array.from(selectedIds));
+          deleteItems("links", Array.from(selectedIds));
           setSelectedIds(new Set());
           setIsBulkDeleteOpen(false);
         }}

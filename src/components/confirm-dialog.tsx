@@ -17,7 +17,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "Delete",
-  body = "This action removes the item from your workspace and cannot be undone.",
+  body = "You can bring it back from Trash if you change your mind.",
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {

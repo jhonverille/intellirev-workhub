@@ -24,27 +24,43 @@ import type { Note } from "@/lib/types";
 import { filterMineOrAssigned } from "@/lib/visibility";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { formatDate, safeLower, sortByUpdatedAt } from "@/lib/utils";
+import { ScopeFilter, type Scope } from "@/components/workspace/scope-filter";
 import { AttributionRow } from "@/components/workspace/attribution-row";
 
 import { DetailDialog } from "@/components/workspace/detail-dialog";
 
 export default function NotesPage() {
-  const { data, user, searchQuery, createNote, updateNote, deleteNotes } = useWorkHub();
+  const {
+    data,
+    user,
+    canManageItem,
+    openItem,
+    setOpenItem,
+    createNote,
+    updateNote,
+    deleteItems,
+  } = useWorkHub();
   const members = Object.values(data.members || {}).filter(m => m.uid !== user?.uid);
   const [localSearch, setLocalSearch] = useState("");
+  const [scope, setScope] = useState<Scope>("everyone");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const [selectedDetailId, setSelectedDetailId] = useState<string | null>(null);
 
-  const viewableNotes = filterMineOrAssigned(data.notes, user?.uid);
+  const scopedNotes = scope === "mine" ? filterMineOrAssigned(data.notes, user?.uid) : data.notes;
+  // An item chosen from search opens as soon as its page does.
+  const detailId = selectedDetailId ?? (openItem?.type === "notes" ? openItem.id : null);
 
-  const query = safeLower(`${searchQuery} ${localSearch}`.trim());
-  const notes = sortByUpdatedAt(viewableNotes).filter((note) => {
+  const query = safeLower(localSearch.trim());
+  const notes = sortByUpdatedAt(scopedNotes).filter((note) => {
     const haystack = [note.title, note.content, note.tags.join(" ")].join(" ");
     return query ? haystack.toLocaleLowerCase().includes(query) : true;
   });
+
+  // Only what this member may delete can be ticked.
+  const selectable = notes.filter(canManageItem);
 
   const toggleSelection = (id: string) => {
     const next = new Set(selectedIds);
@@ -57,10 +73,10 @@ export default function NotesPage() {
   };
 
   const toggleAll = () => {
-    if (selectedIds.size === notes.length) {
+    if (selectedIds.size === selectable.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(notes.map((n) => n.id)));
+      setSelectedIds(new Set(selectable.map((n) => n.id)));
     }
   };
 
@@ -83,17 +99,22 @@ export default function NotesPage() {
         searchPlaceholder="Search titles, content, or tags"
         totalLabel="note"
         totalCount={notes.length}
-        hasActiveFilters={Boolean(localSearch)}
-        onReset={() => setLocalSearch("")}
+        hasActiveFilters={Boolean(localSearch || scope !== "everyone")}
+        onReset={() => {
+          setLocalSearch("");
+          setScope("everyone");
+        }}
+        filters={<ScopeFilter value={scope} onChange={setScope} />}
       />
 
-      {notes.length > 0 && (
+      {selectable.length > 0 && (
         <div className="flex items-center gap-2 px-1">
           <Checkbox
-            checked={selectedIds.size === notes.length && notes.length > 0}
+            checked={selectedIds.size === selectable.length}
             onChange={toggleAll}
+            aria-label="Select all"
           />
-          <span className="text-sm font-medium text-[var(--muted)]">Select all visible</span>
+          <span className="text-sm font-medium text-[var(--muted)]">Select all you can delete</span>
         </div>
       )}
 
@@ -111,15 +132,15 @@ export default function NotesPage() {
       ) : notes.length === 0 ? (
         <EmptyState
           icon={<FilterIcon className="h-5 w-5" />}
-          title="No notes match that search"
-          description="Try fewer keywords or search for a tag to bring more notes into view."
+          title="No notes match these filters"
+          description="Try fewer keywords, search for a tag, or show everyone's notes."
         />
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
           {notes.map((note) => (
             <Surface
               key={note.id}
-              className="p-5 cursor-pointer hover:border-[var(--brand)] transition-colors duration-200"
+              className="p-5 cursor-pointer hover:border-[var(--accent)] transition-colors duration-200"
               onClick={(e) => {
                 if (
                   (e.target as HTMLElement).closest("button") ||
@@ -134,10 +155,13 @@ export default function NotesPage() {
               <div className="flex items-start justify-between gap-4">
                 <div className="flex gap-4">
                   <div className="pt-1" onClick={(e) => e.stopPropagation()}>
-                    <Checkbox
-                      checked={selectedIds.has(note.id)}
-                      onChange={() => toggleSelection(note.id)}
-                    />
+                    {canManageItem(note) && (
+                      <Checkbox
+                        checked={selectedIds.has(note.id)}
+                        onChange={() => toggleSelection(note.id)}
+                        aria-label={`Select ${note.title}`}
+                      />
+                    )}
                   </div>
                   <div className="space-y-3">
                     <div>
@@ -189,7 +213,7 @@ export default function NotesPage() {
                       setSelectedIds(new Set([note.id]));
                       setIsBulkDeleteOpen(true);
                     }}
-                    canEdit={note.ownerId === user?.uid}
+                    canEdit={canManageItem(note)}
                   />
                 </div>
               </div>
@@ -251,23 +275,26 @@ export default function NotesPage() {
         title={`Delete ${selectedIds.size === 1 ? "note" : "notes"}`}
         description={`Are you sure you want to delete ${
           selectedIds.size === 1 ? "this note" : `${selectedIds.size} notes`
-        }? They will be moved to the Recycle Bin.`}
+        }?`}
         onCancel={() => {
           setIsBulkDeleteOpen(false);
           if (selectedIds.size === 1) setSelectedIds(new Set());
         }}
         onConfirm={() => {
-          deleteNotes(Array.from(selectedIds));
+          deleteItems("notes", Array.from(selectedIds));
           setSelectedIds(new Set());
           setIsBulkDeleteOpen(false);
         }}
       />
 
       <DetailDialog
-        open={Boolean(selectedDetailId)}
-        onClose={() => setSelectedDetailId(null)}
+        open={Boolean(detailId)}
+        onClose={() => {
+          setSelectedDetailId(null);
+          setOpenItem(null);
+        }}
         itemType="note"
-        itemId={selectedDetailId}
+        itemId={detailId}
       />
     </div>
   );

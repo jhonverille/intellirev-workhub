@@ -1,11 +1,18 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { doc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { filterViewable } from "@/lib/visibility";
 import { useWorkHub } from "@/lib/work-hub-store";
-import { makeId, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
+import {
+  cancelInvite,
+  createInvite,
+  leaveWorkspace,
+  removeMember,
+  renameWorkspace,
+  watchOpenInvites,
+  type Invite,
+} from "@/lib/workspaces";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Surface } from "@/components/ui/surface";
@@ -41,21 +48,55 @@ function Avatar({ member, size = "md" }: { member: Member; size?: "sm" | "md" | 
   );
 }
 
+function RenameWorkspace({
+  name,
+  disabled,
+  onRename,
+}: {
+  name: string;
+  disabled: boolean;
+  onRename: (name: string) => void;
+}) {
+  const [draft, setDraft] = useState(name);
+  const next = draft.trim();
+  const isUnchanged = !next || next === name;
+
+  return (
+    <form
+      className="mt-6 flex flex-col gap-3 border-t border-[var(--line)] pt-5 sm:flex-row sm:items-center"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!isUnchanged) onRename(next);
+      }}
+    >
+      <Input
+        aria-label="Workspace name"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        maxLength={60}
+        className="h-11 sm:max-w-sm"
+      />
+      <Button type="submit" variant="secondary" disabled={disabled || isUnchanged}>
+        Rename workspace
+      </Button>
+    </form>
+  );
+}
+
 export default function TeamPage() {
   const {
     data,
     user,
     userRole,
     currentWorkspaceId,
-    initialized,
-    workspaceLoadError,
-    signOut,
   } = useWorkHub();
 
-  const [inviteLink, setInviteLink] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [showRetry, setShowRetry] = useState(false);
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Member | null>(null);
+  const [isLeaving, setIsLeaving] = useState(false);
 
   const isOwner = userRole === "owner";
   const membersList = useMemo(
@@ -68,115 +109,61 @@ export default function TeamPage() {
     .filter((m) => m.role !== "owner")
     .sort((a, b) => (a.displayName ?? a.email).localeCompare(b.displayName ?? b.email));
 
-  const isLoading =
-    !workspaceLoadError && (!initialized || (!!user && !currentWorkspaceId));
-
+  const userId = user?.uid;
   useEffect(() => {
-    if (isLoading) {
-      const timer = setTimeout(() => setShowRetry(true), 5000);
-      return () => clearTimeout(timer);
-    } else {
-      setShowRetry(false);
-    }
-  }, [isLoading]);
+    if (!isOwner || !userId || !currentWorkspaceId) return;
+    return watchOpenInvites(userId, currentWorkspaceId, setInvites);
+  }, [isOwner, userId, currentWorkspaceId]);
 
   // Entity counts visible to this user
   const entityCounts = useMemo(() => {
     return {
-      tasks: filterViewable(data.tasks, user?.uid).length,
-      projects: filterViewable(data.projects, user?.uid).length,
-      notes: filterViewable(data.notes, user?.uid).length,
-      links: filterViewable(data.links, user?.uid).length,
+      tasks: data.tasks.length,
+      projects: data.projects.length,
+      notes: data.notes.length,
+      links: data.links.length,
     };
-  }, [data, user]);
+  }, [data]);
 
-  const handleGenerateInvite = async () => {
-    if (!currentWorkspaceId || !user) return;
-    // Mirrors firestore.rules: only the owner may mint an invite. The button is
-    // already owner-only, so this is here to fail clearly rather than as a
-    // raw permission error if the UI ever gets out of step with the role.
-    if (!isOwner) {
-      alert("Only the workspace owner can create invite links.");
-      return;
-    }
-    setGenerating(true);
+  const run = async (action: Promise<unknown>, failure: string) => {
+    setIsBusy(true);
+    setProblem(null);
     try {
-      const inviteId = makeId();
-      const inviteRef = doc(db, "invites", inviteId);
-      await setDoc(inviteRef, {
-        workspaceId: currentWorkspaceId,
-        createdBy: user.uid,
-        createdAt: new Date().toISOString(),
-        status: "active",
-      });
-      const rootUrl = window.location.origin;
-      setInviteLink(`${rootUrl}/invite/${inviteId}`);
-      setCopied(false);
-    } catch (err) {
-      console.error("Failed to generate invite:", err);
-      alert("Failed to generate invite link. Ensure you have network connectivity.");
+      await action;
+    } catch (error) {
+      console.error("[WorkHub]", failure, error);
+      setProblem(`${failure} Check your connection and try again.`);
     } finally {
-      setGenerating(false);
+      setIsBusy(false);
     }
   };
 
-  const copyToClipboard = () => {
-    if (!inviteLink) return;
-    navigator.clipboard.writeText(inviteLink);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyInvite = async (inviteId: string) => {
+    await navigator.clipboard.writeText(`${window.location.origin}/invite/${inviteId}`);
+    setCopiedId(inviteId);
+    setTimeout(() => setCopiedId(null), 2000);
   };
-
-  if (workspaceLoadError) {
-    return (
-      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-6 p-8 text-center">
-        <div className="rounded-lg border border-[var(--line)] bg-card p-8 shadow-sm max-w-md w-full space-y-4">
-          <h2 className="text-xl font-semibold text-destructive">Workspace Unavailable</h2>
-          <p className="text-sm text-[var(--muted)]">{workspaceLoadError}</p>
-          <div className="flex flex-col gap-2">
-            <Button onClick={() => window.location.reload()} className="w-full">
-              Try Again
-            </Button>
-            <Button variant="ghost" className="w-full" onClick={signOut}>
-              Sign Out
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (isLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center p-20 gap-4">
-        <div className="text-[var(--muted)] animate-pulse">
-          {showRetry
-            ? "Still loading... This might take a moment."
-            : "Loading workspace details..."}
-        </div>
-        {showRetry && (
-          <Button variant="secondary" onClick={() => window.location.reload()}>
-            Refresh Page
-          </Button>
-        )}
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-10">
       <SectionHeader
         eyebrow="Workspace"
         title="Team"
-        description="Everyone collaborating in this workspace. The Head owns and manages the workspace."
+        description="Everyone in this workspace. The owner invites and removes people."
       />
+
+      {problem && (
+        <p role="alert" className="text-sm font-medium text-[var(--warning)]">
+          {problem}
+        </p>
+      )}
 
       {/* ── Head / Workspace Owner Card ── */}
       {head && (
         <Surface className="p-0 overflow-hidden">
           <div className="bg-gradient-to-r from-[var(--accent)] to-[color-mix(in_srgb,var(--accent)_70%,var(--background))] p-5 text-white">
             <p className="text-xs font-bold uppercase tracking-widest opacity-80 mb-1">
-              Workspace Head
+              Workspace
             </p>
             <h2 className="text-lg font-bold">
               {data.name || "This Workspace"}
@@ -189,7 +176,7 @@ export default function TeamPage() {
               <div className="flex-1 text-center sm:text-left space-y-2">
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                   <h3 className="text-2xl font-bold text-[var(--foreground)]">
-                    {head.displayName || "Workspace Head"}
+                    {head.displayName || head.email}
                   </h3>
                   {head.uid === user?.uid && (
                     <span className="text-[10px] font-bold bg-[var(--accent)] text-white px-2 py-0.5 rounded-full uppercase tracking-wide">
@@ -199,7 +186,7 @@ export default function TeamPage() {
                 </div>
                 <p className="text-sm text-[var(--muted)]">{head.email}</p>
                 <p className="text-xs text-[var(--muted)]">
-                  Head since {formatDate(head.joinedAt)}
+                  Owner since {formatDate(head.joinedAt)}
                 </p>
 
                 {/* Entity counts */}
@@ -224,9 +211,20 @@ export default function TeamPage() {
               </div>
 
               <Badge tone="accent" className="hidden sm:inline-flex self-start">
-                Head
+                Owner
               </Badge>
             </div>
+
+            {isOwner && currentWorkspaceId && (
+              <RenameWorkspace
+                key={currentWorkspaceId}
+                name={data.name ?? ""}
+                disabled={isBusy}
+                onRename={(next) =>
+                  void run(renameWorkspace(currentWorkspaceId, next), "Could not rename the workspace.")
+                }
+              />
+            )}
           </div>
         </Surface>
       )}
@@ -270,6 +268,27 @@ export default function TeamPage() {
                   </span>
                   <span>Joined {formatDate(member.joinedAt)}</span>
                 </div>
+
+                {isOwner ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isBusy}
+                    aria-label={`Remove ${member.displayName || member.email}`}
+                    onClick={() => setRemoving(member)}
+                  >
+                    Remove from workspace
+                  </Button>
+                ) : member.uid === user?.uid ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isBusy}
+                    onClick={() => setIsLeaving(true)}
+                  >
+                    Leave workspace
+                  </Button>
+                ) : null}
               </Surface>
             ))}
           </div>
@@ -280,7 +299,7 @@ export default function TeamPage() {
             <p className="text-sm text-[var(--muted)]">
               {isOwner
                 ? "Generate an invite link below to bring collaborators into this workspace."
-                : "The workspace head hasn't invited any members yet."}
+                : "The workspace owner hasn't invited any members yet."}
             </p>
           </Surface>
         )}
@@ -294,46 +313,95 @@ export default function TeamPage() {
               Invite New Members
             </h2>
             <p className="text-sm text-[var(--muted)] mt-1 leading-6">
-              Share a link to let collaborators join this workspace as members. Each link is single-use and expires when accepted.
+              Each link lets one person join and stops working after 7 days.
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <Button
-              onClick={handleGenerateInvite}
-              disabled={generating}
-              icon={<UserIcon className="h-4 w-4" />}
-              className="w-full sm:w-auto shrink-0"
-            >
-              {generating ? "Generating..." : "Generate Invite Link"}
-            </Button>
+          <Button
+            onClick={() => {
+              if (!userId || !currentWorkspaceId) return;
+              void run(createInvite(userId, currentWorkspaceId), "Could not create an invite link.");
+            }}
+            disabled={isBusy}
+            icon={<UserIcon className="h-4 w-4" />}
+            className="w-full sm:w-auto"
+          >
+            Create invite link
+          </Button>
 
-            {inviteLink && (
-              <div className="flex w-full items-center gap-2">
-                <Input
-                  value={inviteLink}
-                  readOnly
-                  className="flex-1 font-mono text-sm h-11"
-                />
-                <Button
-                  variant="secondary"
-                  onClick={copyToClipboard}
-                  icon={
-                    copied ? (
-                      <CheckIcon className="h-4 w-4 text-green-500" />
-                    ) : (
-                      <LinkIcon className="h-4 w-4" />
-                    )
-                  }
-                  className="h-11 shrink-0"
+          {invites.length > 0 && (
+            <ul className="space-y-3">
+              {invites.map((invite) => (
+                <li
+                  key={invite.id}
+                  className="flex flex-col gap-3 rounded-2xl border border-[var(--line)] p-3 sm:flex-row sm:items-center"
                 >
-                  {copied ? "Copied" : "Copy"}
-                </Button>
-              </div>
-            )}
-          </div>
+                  <span className="min-w-0 flex-1 text-sm text-[var(--muted)]">
+                    <span className="block truncate font-mono text-xs text-[var(--foreground)]">
+                      {`${window.location.origin}/invite/${invite.id}`}
+                    </span>
+                    Not used yet. Expires {formatDate(invite.expiresAt.toISOString())}
+                  </span>
+                  <span className="flex shrink-0 gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void copyInvite(invite.id)}
+                      icon={
+                        copiedId === invite.id ? (
+                          <CheckIcon className="h-4 w-4 text-[var(--success)]" />
+                        ) : (
+                          <LinkIcon className="h-4 w-4" />
+                        )
+                      }
+                    >
+                      {copiedId === invite.id ? "Copied" : "Copy"}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => void run(cancelInvite(invite.id), "Could not cancel the link.")}
+                    >
+                      Cancel link
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Surface>
       )}
+
+      <ConfirmDialog
+        open={Boolean(removing)}
+        title={`Remove ${removing?.displayName || removing?.email || "member"}?`}
+        description="They lose access to this workspace straight away."
+        confirmLabel="Remove"
+        body="What they shared with everyone stays, and you can manage it. Their private items stay hidden. They need a new invite link to come back."
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing && currentWorkspaceId) {
+            void run(removeMember(currentWorkspaceId, removing.uid), "Could not remove them.");
+          }
+          setRemoving(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={isLeaving}
+        title={`Leave ${data.name || "this workspace"}?`}
+        description="You lose access to this workspace straight away."
+        confirmLabel="Leave"
+        body="This includes your own private items in it, so export them from Settings first if you need them. You need a new invite link to come back."
+        onCancel={() => setIsLeaving(false)}
+        onConfirm={() => {
+          if (userId && currentWorkspaceId) {
+            void run(leaveWorkspace(userId, currentWorkspaceId), "Could not leave the workspace.");
+          }
+          setIsLeaving(false);
+        }}
+      />
     </div>
   );
 }

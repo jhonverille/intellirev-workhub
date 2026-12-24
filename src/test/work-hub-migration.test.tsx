@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
-import { STORAGE_KEY, defaultWorkspaceData } from "@/lib/default-data";
+import { STORAGE_KEY } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import type { Task, WorkspaceData } from "@/lib/types";
 import { ITEMS_SCHEMA_VERSION } from "@/lib/workspace-items";
 import { useWorkHub } from "@/lib/work-hub-store";
@@ -72,7 +73,7 @@ function Harness() {
 function seedLocalCache() {
   window.localStorage.setItem(
     STORAGE_KEY,
-    JSON.stringify({ ...defaultWorkspaceData, id: TEST_WORKSPACE_ID, ...legacyContent }),
+    JSON.stringify({ ...sampleWorkspaceData, id: TEST_WORKSPACE_ID, ...legacyContent }),
   );
 }
 
@@ -145,7 +146,7 @@ describe("migrating a legacy workspace", () => {
       workspaceIds: [TEST_WORKSPACE_ID],
     });
     seedDoc(workspaceDocPath(), {
-      ...defaultWorkspaceData,
+      ...sampleWorkspaceData,
       ...legacyContent,
       id: TEST_WORKSPACE_ID,
       name: "Test Workspace",

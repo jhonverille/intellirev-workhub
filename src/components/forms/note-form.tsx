@@ -93,7 +93,7 @@ export function NoteForm({ initialValue, members = [], onSubmit, onCancel }: Not
       </div>
 
       {visibility === "public" && members.length > 0 && (
-        <Field label="Share with" hint="Select team members who can view and edit this note.">
+        <Field label="Share with" hint="Everyone can read a public note. The people you pick can also post updates on it.">
           {() => (
             <div className="grid gap-2 sm:grid-cols-2 mt-2">
               {members.map((member) => (

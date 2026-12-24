@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { STORAGE_KEY, defaultWorkspaceData } from "@/lib/default-data";
+import { STORAGE_KEY } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import type { Task, WorkspaceData } from "@/lib/types";
 import { useWorkHub } from "@/lib/work-hub-store";
 import {
@@ -17,6 +18,7 @@ import {
   readItem,
   readStoredItems,
   renderWithProvider,
+  seedUnsaved,
   signInWithWorkspace,
   testUser,
   TEST_WORKSPACE_ID,
@@ -97,7 +99,7 @@ function seedLocalCache(overrides: Partial<WorkspaceData> = {}) {
   window.localStorage.setItem(
     STORAGE_KEY,
     JSON.stringify({
-      ...defaultWorkspaceData,
+      ...sampleWorkspaceData,
       id: TEST_WORKSPACE_ID,
       tasks: [],
       projects: [],
@@ -142,7 +144,7 @@ describe("workspace sync", () => {
       assignmentRequests: [pendingRequest],
     });
     seedDoc(privateWorkspaceDocPath(), {
-      ...defaultWorkspaceData,
+      ...sampleWorkspaceData,
       tasks: [
         makeTask({ id: "task-private", title: "Private task", visibility: "private" }),
       ],
@@ -176,7 +178,7 @@ describe("workspace sync", () => {
     seedLocalCache();
     signInWithWorkspace({ tasks: [makeTask({ id: "task-public", title: "Public task" })] });
     seedDoc(privateWorkspaceDocPath(), {
-      ...defaultWorkspaceData,
+      ...sampleWorkspaceData,
       tasks: [
         makeTask({ id: "task-private", title: "Private task", visibility: "private" }),
       ],
@@ -193,7 +195,8 @@ describe("workspace sync", () => {
 
   it("keeps a deletion made offline from reappearing, and writes it out", async () => {
     const trashedTask = makeTask({ id: "task-deleted", title: "Deleted task" });
-    seedLocalCache({ trash: { ...defaultWorkspaceData.trash, tasks: [trashedTask] } });
+    seedLocalCache({ trash: { ...sampleWorkspaceData.trash, tasks: [trashedTask] } });
+    seedUnsaved(["task-deleted"]);
 
     // Storage still lists it as live: the deletion never reached the server.
     signInWithWorkspace({

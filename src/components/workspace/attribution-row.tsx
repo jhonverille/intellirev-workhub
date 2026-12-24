@@ -71,7 +71,7 @@ export function AttributionRow({
   members,
 }: AttributionRowProps) {
   const creator = ownerId ? members[ownerId] : null;
-  const creatorName = creator?.displayName ?? creator?.email ?? "Unknown";
+  const creatorName = creator?.displayName ?? creator?.email ?? (ownerId ? "Former member" : "Unknown");
   const hasAssignees = assigneeIds.length > 0;
 
   return (

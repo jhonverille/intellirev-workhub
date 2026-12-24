@@ -1,8 +1,10 @@
-import { defaultWorkspaceData } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import type { Task, WorkspaceData } from "@/lib/types";
 import {
   combineCollections,
+  changedFields,
   diffItems,
+  planItemWrites,
   fromStoredItems,
   sameItem,
   toStoredItems,
@@ -28,7 +30,7 @@ function task(id: string, overrides: Partial<Task> = {}): Task {
 
 function workspace(overrides: Partial<WorkspaceData> = {}): WorkspaceData {
   return {
-    ...defaultWorkspaceData,
+    ...sampleWorkspaceData,
     tasks: [],
     projects: [],
     notes: [],
@@ -329,5 +331,49 @@ describe("combineCollections", () => {
 
     expect(result.tasks).toEqual([]);
     expect(result.trash.tasks.map((item) => item.id)).toEqual(["t1"]);
+  });
+});
+
+describe("changedFields", () => {
+  const stored = { id: "a", kind: "task" as const, deleted: false, title: "Old", priority: "low" };
+  const update = (id: string) => ({ id, authorId: "u", authorName: "U", authorPhotoURL: null, content: id, createdAt: "" });
+
+  it("sends only what changed, so nobody else's edit is put back", () => {
+    expect(changedFields(stored, { ...stored, title: "New" })).toEqual({
+      set: { title: "New" },
+      remove: [],
+      newUpdates: [],
+    });
+  });
+
+  it("removes a cleared field and appends new comments", () => {
+    const before = { ...stored, updates: [update("1")] };
+    const after = { ...before, priority: undefined, updates: [update("1"), update("2")] };
+    expect(changedFields(before, after)).toEqual({
+      set: {},
+      remove: ["priority"],
+      newUpdates: [update("2")],
+    });
+  });
+});
+
+describe("planItemWrites", () => {
+  const item = {
+    id: "a",
+    kind: "task" as const,
+    deleted: false,
+    visibility: "private" as const,
+    ownerId: "me",
+    assigneeIds: ["sam"],
+  };
+  const inOldPlace = { items: new Map([["a", item]]), private_items: new Map() };
+
+  it("moves a shared private item in one write, but only for its owner", () => {
+    const desired = new Map([["a", item]]);
+    expect(planItemWrites(desired, inOldPlace, "me")).toMatchObject({
+      writes: [{ collection: "private_items", movedFrom: "items" }],
+      deletes: [],
+    });
+    expect(planItemWrites(desired, inOldPlace, "sam")).toEqual({ writes: [], deletes: [] });
   });
 });

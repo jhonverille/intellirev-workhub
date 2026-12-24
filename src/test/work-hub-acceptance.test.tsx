@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import DashboardPage from "@/app/(workspace)/dashboard/page";
 import { makeAcceptance, nextAcceptanceSteps, requestsToAnswer } from "@/lib/assignment-requests";
-import { defaultWorkspaceData } from "@/lib/default-data";
+import { sampleWorkspaceData } from "@/test/sample-data";
 import type { AssignmentRequest, Project, Task, WorkspaceData } from "@/lib/types";
 import { WorkHubProvider, useWorkHub } from "@/lib/work-hub-store";
 import { listDocs, readDoc, seedDoc, setFakeUser, type FakeUser } from "@/test/fakes/firebase-fake";
@@ -142,7 +142,7 @@ function seedWorkspace(privateItems: Partial<WorkspaceData> = { tasks: [privateT
     workspaceIds: [TEST_WORKSPACE_ID],
   });
   seedDoc(privateWorkspaceDocPath(owner), {
-    ...defaultWorkspaceData,
+    ...sampleWorkspaceData,
     ...emptyContent,
     ...privateItems,
   });

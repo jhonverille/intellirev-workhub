@@ -11,6 +11,7 @@ import {
 import { db } from "@/lib/firebase";
 import { ActivityIcon } from "@/components/icons";
 import type { ActivityEvent } from "@/lib/types";
+import { useWorkHub } from "@/lib/work-hub-store";
 
 type ActivityFeedProps = {
   workspaceId: string;
@@ -39,6 +40,7 @@ function timeAgo(iso: string): string {
 }
 
 export function ActivityFeed({ workspaceId }: ActivityFeedProps) {
+  const { data } = useWorkHub();
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -87,11 +89,14 @@ export function ActivityFeed({ workspaceId }: ActivityFeedProps) {
         </div>
       ) : events.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-[var(--line)] p-4 text-center text-sm text-[var(--muted)]">
-          No activity yet. Start by creating a project or note!
+          No activity yet. Start by creating a task, project or note.
         </p>
       ) : (
         <ul className="space-y-2">
-          {events.map((event) => (
+          {events.map((event) => {
+            // The rules vouch for who wrote an event, not for the name in it.
+            const name = data.members?.[event.userId]?.displayName || event.userDisplayName;
+            return (
             <li
               key={event.id}
               className="flex items-start gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3 text-sm transition hover:bg-[var(--surface-strong)]"
@@ -102,17 +107,17 @@ export function ActivityFeed({ workspaceId }: ActivityFeedProps) {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={event.userPhotoURL}
-                    alt={event.userDisplayName}
+                    alt={name}
                     className="h-7 w-7 rounded-full object-cover"
                   />
                 ) : (
-                  event.userDisplayName.charAt(0).toUpperCase()
+                  name.charAt(0).toUpperCase()
                 )}
               </div>
 
               <div className="min-w-0 flex-1">
                 <p className="truncate leading-snug text-[var(--foreground)]">
-                  <span className="font-semibold">{event.userDisplayName}</span>{" "}
+                  <span className="font-semibold">{name}</span>{" "}
                   {actionVerb[event.action]}{" "}
                   <span className="font-medium">
                     {entityEmoji[event.entityType]} {event.entityName}
@@ -123,7 +128,8 @@ export function ActivityFeed({ workspaceId }: ActivityFeedProps) {
                 </p>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </div>
