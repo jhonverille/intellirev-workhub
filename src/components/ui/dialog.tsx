@@ -26,6 +26,12 @@ export function Dialog({
   const panelRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const descriptionId = useId();
+  // Pages pass a new function on every render. Following it here would take the
+  // cursor out of the field being typed in each time the page updates.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) {
@@ -37,14 +43,16 @@ export function Dialog({
     document.body.style.overflow = "hidden";
 
     const panel = panelRef.current;
-    const focusable = panel?.querySelector<HTMLElement>(
-      "[data-autofocus], button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
-    );
+    const focusable =
+      panel?.querySelector<HTMLElement>("[data-autofocus]") ??
+      panel?.querySelector<HTMLElement>(
+        "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
+      );
     window.setTimeout(() => focusable?.focus(), 0);
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        onClose();
+        onCloseRef.current();
       }
 
       if (event.key !== "Tab" || !panel) {
@@ -79,7 +87,7 @@ export function Dialog({
       previousActiveElement?.focus();
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [onClose, open]);
+  }, [open]);
 
   if (!open) {
     return null;

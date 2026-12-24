@@ -36,6 +36,8 @@ const collectionListeners = new Map<string, Set<() => void>>();
 const heldPaths = new Set<string>();
 // Paths whose next writes are refused, as firestore.rules would.
 const deniedPaths = new Set<string>();
+// Paths whose writes land locally but are never confirmed, as when offline.
+const unconfirmedPaths = new Set<string>();
 // Writes per path. A sync bug shows up as a write count that never settles,
 // which is otherwise invisible until a test runs the heap out of memory.
 const writeCounts = new Map<string, number>();
@@ -51,6 +53,7 @@ export function resetFirestore() {
   pendingInitial.clear();
   heldPaths.clear();
   deniedPaths.clear();
+  unconfirmedPaths.clear();
   writeCounts.clear();
   autoIdCounter = 0;
 }
@@ -110,6 +113,11 @@ export function emitInitialSnapshot(path: string) {
 /** Refuse writes to these paths the way the security rules do. */
 export function denyWrites(paths: string[]) {
   paths.forEach((path) => deniedPaths.add(path));
+}
+
+/** Writes to these paths are echoed at once, but never confirmed by the server. */
+export function neverConfirmWrites(paths: string[]) {
+  paths.forEach((path) => unconfirmedPaths.add(path));
 }
 
 // --- firestore doubles -----------------------------------------------------
@@ -262,7 +270,7 @@ function applyPatch(current: DocData, patch: DocData): DocData {
 type FakeWrite = { path: string; next: () => DocData | undefined };
 
 /** All or nothing, like a batch: nothing is stored if any write is refused. */
-function commitWrites(writes: FakeWrite[]) {
+function commitWrites(writes: FakeWrite[]): Promise<void> {
   writes.forEach(({ path }) => assertAllowed(path));
   const results = writes.map(({ path, next }) => ({ path, data: next() }));
   for (const { path, data } of results) {
@@ -271,6 +279,8 @@ function commitWrites(writes: FakeWrite[]) {
     if (data !== undefined) recordWrite(path);
   }
   results.forEach(({ path }) => notify(path));
+  const isConfirmed = !writes.some(({ path }) => unconfirmedPaths.has(path));
+  return isConfirmed ? Promise.resolve() : new Promise(() => {});
 }
 
 const setWrite = (ref: FakeRef, data: DocData, options?: { merge?: boolean }): FakeWrite => ({

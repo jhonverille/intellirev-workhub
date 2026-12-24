@@ -19,13 +19,13 @@ import {
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { db } from "@/lib/firebase";
-import type { Member, Role } from "@/lib/types";
+import type { Member, Role, WorkspaceData } from "@/lib/types";
 import { makeId } from "@/lib/utils";
 import { ITEMS_SCHEMA_VERSION } from "@/lib/workspace-items";
 
 type Account = Pick<User, "uid" | "email" | "displayName" | "photoURL">;
 
-export type WorkspaceSummary = { id: string; name: string };
+export type WorkspaceSummary = { id: string; name: string; ownerId?: string; ownerName?: string };
 
 export type Invite = { id: string; createdAt: string; expiresAt: Date };
 
@@ -74,16 +74,41 @@ export async function switchWorkspace(userId: string, workspaceId: string) {
   );
 }
 
+/** Names to choose a workspace by. Ones that share a name also say whose they are. */
+export function labelWorkspaces(workspaces: WorkspaceSummary[], userId: string | undefined) {
+  const countOf = (values: string[], value: string) => values.filter((other) => other === value).length;
+  const names = workspaces.map(({ name }) => name);
+  const labels = workspaces.map(({ name, ownerId, ownerName }) => {
+    if (countOf(names, name) === 1) return name;
+    return `${name} (${ownerId === userId ? "yours" : (ownerName ?? "shared with you")})`;
+  });
+  return workspaces.map(({ id }, index) => ({
+    id,
+    label:
+      countOf(labels, labels[index]) === 1
+        ? labels[index]
+        : `${labels[index]} ${countOf(labels.slice(0, index), labels[index]) + 1}`,
+  }));
+}
+
 /** The workspaces this member can still open. Ones they were removed from are left out. */
 export async function loadWorkspaceSummaries(workspaceIds: string[]): Promise<WorkspaceSummary[]> {
   const results = await Promise.allSettled(
     workspaceIds.map((id) => getDoc(doc(db, "workspaces", id))),
   );
-  return results.flatMap((result, index) =>
-    result.status === "fulfilled" && result.value.exists()
-      ? [{ id: workspaceIds[index], name: (result.value.data()?.name as string) || "Untitled workspace" }]
-      : [],
-  );
+  return results.flatMap((result, index) => {
+    if (result.status !== "fulfilled" || !result.value.exists()) return [];
+    const { name, ownerId, members } = result.value.data() as Partial<WorkspaceData>;
+    const owner = ownerId ? members?.[ownerId] : undefined;
+    return [
+      {
+        id: workspaceIds[index],
+        name: name || "Untitled workspace",
+        ownerId,
+        ownerName: owner?.displayName || owner?.email || undefined,
+      },
+    ];
+  });
 }
 
 export async function removeMember(workspaceId: string, memberId: string) {

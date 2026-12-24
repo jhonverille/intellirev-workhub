@@ -137,7 +137,7 @@ it("shows a due date on its own day for people behind UTC", () => {
 
   const now = new Date();
   const dueDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-15`;
-  render(<Calendar tasks={[makeTask({ id: "due", title: "Mid-month", dueDate })]} projects={[]} />);
+  render(<Calendar tasks={[makeTask({ id: "due", title: "Mid-month", dueDate })]} projects={[]} onOpenItem={() => {}} />);
   // The 15th appears once: days of the neighbouring months never reach it.
   const day = screen.getByText("15").parentElement?.parentElement;
   expect(day).toHaveTextContent("Mid-month");

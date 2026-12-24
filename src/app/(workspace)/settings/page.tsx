@@ -14,13 +14,11 @@ import { useWorkHub } from "@/lib/work-hub-store";
 
 export default function SettingsPage() {
   const { data, userRole, updateSettings, importData } = useWorkHub();
-  const settingsKey = JSON.stringify(data.settings);
 
   return (
     <SettingsEditor
-      key={settingsKey}
+      key={data.id}
       data={data}
-      initialSettings={data.settings}
       onSave={updateSettings}
       canImport={userRole === "owner"}
       onImport={importData}
@@ -30,24 +28,25 @@ export default function SettingsPage() {
 
 function SettingsEditor({
   data,
-  initialSettings,
   onSave,
   canImport,
   onImport,
 }: {
   data: WorkspaceData;
-  initialSettings: WorkspaceSettings;
   onSave: (value: WorkspaceSettings) => void;
   /** An import changes the workspace for everyone, so only its owner may. */
   canImport: boolean;
   onImport: (value: WorkspaceData) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState<WorkspaceSettings>(initialSettings);
+  // Null until something is changed here, so the form follows the saved settings.
+  const [draft, setDraft] = useState<WorkspaceSettings | null>(null);
+  const form = draft ?? data.settings;
+  const setForm = (change: (current: WorkspaceSettings) => WorkspaceSettings) => setDraft(change(form));
   const [saved, setSaved] = useState(false);
   const [pendingImport, setPendingImport] = useState<WorkspaceData | null>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
-  const hasChanges = JSON.stringify(form) !== JSON.stringify(initialSettings);
+  const hasChanges = JSON.stringify(form) !== JSON.stringify(data.settings);
 
   return (
     <div className="space-y-8">
@@ -63,7 +62,7 @@ function SettingsEditor({
             Preferences
           </h2>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            These apply only to you, on every device you sign in on.
+            These apply only to you, in this workspace, on every device you sign in on.
           </p>
 
           <div className="mt-6 space-y-5">
@@ -141,7 +140,7 @@ function SettingsEditor({
             <div className="flex items-center gap-3">
               <Button
                 variant="ghost"
-                onClick={() => setForm(initialSettings)}
+                onClick={() => setDraft(null)}
                 disabled={!hasChanges}
               >
                 Reset
@@ -149,6 +148,7 @@ function SettingsEditor({
               <Button
                 onClick={() => {
                   onSave(form);
+                  setDraft(null);
                   setSaved(true);
                   window.setTimeout(() => setSaved(false), 1800);
                 }}
@@ -271,6 +271,7 @@ function SettingsEditor({
         onCancel={() => setPendingImport(null)}
         onConfirm={() => {
           if (pendingImport) onImport(pendingImport);
+          setDraft(null);
           setPendingImport(null);
           setImportStatus("Workspace imported.");
         }}

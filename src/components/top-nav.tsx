@@ -186,7 +186,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
                   setSearchQuery("");
                   setShowResults(false);
                 }}
-                className="absolute right-2 top-1/2 rounded-xl p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 aria-label="Clear global search"
               >
                 <XIcon className="h-4 w-4" />
@@ -198,7 +198,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
             <div
               id={resultsId}
               role="listbox"
-              className="absolute left-0 right-0 top-[calc(100%+0.65rem)] overflow-hidden rounded-[28px] border border-[var(--line)] bg-[var(--surface)] shadow-xl"
+              className="absolute left-0 right-0 top-[calc(100%+0.65rem)] overflow-hidden rounded-[28px] border border-[var(--line)] bg-[var(--background)] shadow-xl"
             >
               {searchResults.length ? (
                 <div className="p-2">

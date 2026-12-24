@@ -70,10 +70,15 @@ export default function TasksPage() {
     const matchesStatus = statusFilter === "all" ? true : task.status === statusFilter;
     const matchesPriority =
       priorityFilter === "all" ? true : task.priority === priorityFilter;
-    const showCompleted = data.settings.preferences.showCompletedTasks || !task.completed;
+    // Asking for finished tasks shows them, whatever the preference.
+    const showCompleted =
+      data.settings.preferences.showCompletedTasks || statusFilter === "done" || !task.completed;
 
     return matchesQuery && matchesStatus && matchesPriority && showCompleted;
   });
+  const hasActiveFilters = Boolean(
+    localSearch || scope !== "everyone" || statusFilter !== "all" || priorityFilter !== "all",
+  );
 
   // Only what this member may delete can be ticked.
   const selectable = tasks.filter(canManageItem);
@@ -117,7 +122,7 @@ export default function TasksPage() {
         searchPlaceholder="Search title or description"
         totalLabel="task"
         totalCount={tasks.length}
-        hasActiveFilters={Boolean(localSearch || scope !== "everyone" || statusFilter !== "all" || priorityFilter !== "all")}
+        hasActiveFilters={hasActiveFilters}
         onReset={() => {
           setLocalSearch("");
           setScope("everyone");
@@ -182,6 +187,12 @@ export default function TasksPage() {
             </Button>
           }
         />
+      ) : tasks.length === 0 && !hasActiveFilters ? (
+        <EmptyState
+          icon={<CheckSquareIcon className="h-5 w-5" />}
+          title="Everything is done"
+          description="Your settings hide completed tasks. Choose Done under Status to see them."
+        />
       ) : tasks.length === 0 ? (
         <EmptyState
           icon={<FilterIcon className="h-5 w-5" />}
@@ -225,11 +236,12 @@ export default function TasksPage() {
                         className={`disabled:cursor-not-allowed disabled:opacity-50 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
                           task.completed
                             ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
-                            : "border-[var(--line)] bg-[var(--surface-strong)] text-[var(--muted)]"
+                            : "border-[var(--muted)] bg-[var(--surface-strong)] text-[var(--muted)] enabled:hover:border-[var(--accent)] enabled:hover:text-[var(--accent)]"
                         }`}
                         aria-label={task.completed ? "Mark incomplete" : "Mark complete"}
+                        title={task.completed ? "Mark incomplete" : "Mark complete"}
                       >
-                        {task.completed ? <CheckIcon className="h-4 w-4" /> : null}
+                        <CheckIcon className="h-4 w-4" />
                       </button>
                     </div>
 
