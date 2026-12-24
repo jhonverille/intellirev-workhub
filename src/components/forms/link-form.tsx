@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Field } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import type { QuickLink, QuickLinkDraft } from "@/lib/types";
 
 type LinkFormProps = {
@@ -12,10 +13,22 @@ type LinkFormProps = {
   onCancel: () => void;
 };
 
+function isWebAddress(value: string) {
+  try {
+    return ["http:", "https:"].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
 export function LinkForm({ initialValue, onSubmit, onCancel }: LinkFormProps) {
   const [title, setTitle] = useState(initialValue?.title ?? "");
   const [url, setUrl] = useState(initialValue?.url ?? "");
   const [category, setCategory] = useState(initialValue?.category ?? "");
+  // Links saved before they had this choice are shared with everyone.
+  const [visibility, setVisibility] = useState<"public" | "private">(
+    initialValue ? (initialValue.visibility ?? "public") : "private",
+  );
   const [errors, setErrors] = useState<{
     title?: string;
     url?: string;
@@ -30,10 +43,8 @@ export function LinkForm({ initialValue, onSubmit, onCancel }: LinkFormProps) {
       return;
     }
 
-    try {
-      new URL(url.trim());
-    } catch {
-      setErrors({ url: "Please enter a valid URL including https://" });
+    if (!isWebAddress(url.trim())) {
+      setErrors({ url: "Please enter a full web address, starting with https://" });
       return;
     }
 
@@ -47,6 +58,7 @@ export function LinkForm({ initialValue, onSubmit, onCancel }: LinkFormProps) {
       title: title.trim(),
       url: url.trim(),
       category: category.trim(),
+      visibility,
     });
   };
 
@@ -80,16 +92,31 @@ export function LinkForm({ initialValue, onSubmit, onCancel }: LinkFormProps) {
         )}
       </Field>
 
-      <Field label="Category" error={errors.category}>
-        {(fieldProps) => (
-          <Input
-            {...fieldProps}
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            placeholder="Work, Personal, Learning"
-          />
-        )}
-      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Category" error={errors.category}>
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              placeholder="Work, Personal, Learning"
+            />
+          )}
+        </Field>
+
+        <Field label="Privacy">
+          {(fieldProps) => (
+            <Select
+              {...fieldProps}
+              value={visibility}
+              onChange={(event) => setVisibility(event.target.value as "public" | "private")}
+            >
+              <option value="public">Public (Workspace)</option>
+              <option value="private">Private (Only You)</option>
+            </Select>
+          )}
+        </Field>
+      </div>
 
       <div className="flex justify-end gap-3">
         <Button variant="ghost" onClick={onCancel}>

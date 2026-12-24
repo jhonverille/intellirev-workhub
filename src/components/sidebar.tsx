@@ -19,7 +19,7 @@ import { requestsToAnswer } from "@/lib/assignment-requests";
 import { appNavigation } from "@/lib/navigation";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { cn } from "@/lib/utils";
-import { switchWorkspace } from "@/lib/workspaces";
+import { labelWorkspaces, switchWorkspace } from "@/lib/workspaces";
 import { Select } from "@/components/ui/select";
 
 const iconMap = {
@@ -81,9 +81,9 @@ export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
             {!workspaces.some(({ id }) => id === currentWorkspaceId) && (
               <option value={currentWorkspaceId ?? ""}>Choose a workspace</option>
             )}
-            {workspaces.map((workspace) => (
-              <option key={workspace.id} value={workspace.id}>
-                {workspace.name}
+            {labelWorkspaces(workspaces, user.uid).map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
               </option>
             ))}
           </Select>

@@ -164,6 +164,7 @@ export default function QuickLinksPage() {
                         {link.title}
                       </h2>
                       <Badge tone="accent">{link.category}</Badge>
+                      {link.visibility === "private" && <Badge tone="warning">Private</Badge>}
                     </div>
                     <a
                       href={link.url}

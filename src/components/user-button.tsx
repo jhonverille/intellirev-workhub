@@ -28,8 +28,15 @@ export function UserButton() {
         setIsOpen(false);
       }
     }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setIsOpen(false);
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, []);
 
   const saveStatus = !isOnline
@@ -110,6 +117,7 @@ export function UserButton() {
     <div className="relative" ref={menuRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
         className={`flex items-center gap-2 p-1 pr-3 rounded-full transition-all border border-[var(--line)] shadow-sm active:scale-95 ${
           isOpen ? "bg-[var(--surface-strong)]" : "bg-[var(--surface)] hover:bg-[var(--surface-strong)]"
         }`}

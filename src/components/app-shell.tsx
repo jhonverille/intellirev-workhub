@@ -9,7 +9,7 @@ import { TopProgressBar } from "@/components/top-progress-bar";
 import { Surface } from "@/components/ui/surface";
 import { UserButton } from "@/components/user-button";
 import { useWorkHub } from "@/lib/work-hub-store";
-import { createWorkspace, switchWorkspace } from "@/lib/workspaces";
+import { createWorkspace, labelWorkspaces, switchWorkspace } from "@/lib/workspaces";
 import { Button } from "@/components/ui/button";
 import { RotateCcwIcon, XIcon } from "@/components/icons";
 
@@ -25,13 +25,13 @@ function WorkspaceUnavailable() {
       <div className="flex flex-col gap-2">
         <Button onClick={() => window.location.reload()}>Try again</Button>
         {user &&
-          workspaces.map((workspace) => (
+          labelWorkspaces(workspaces, user.uid).map(({ id, label }) => (
             <Button
-              key={workspace.id}
+              key={id}
               variant="secondary"
-              onClick={() => void switchWorkspace(user.uid, workspace.id)}
+              onClick={() => void switchWorkspace(user.uid, id)}
             >
-              Open {workspace.name}
+              Open {label}
             </Button>
           ))}
         {user && (
@@ -188,7 +188,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 sm:bottom-10"
+            className="fixed bottom-6 left-1/2 z-50 w-max -translate-x-1/2 sm:bottom-10"
           >
             <div className="flex items-center gap-4 rounded-2xl bg-[var(--foreground)] px-4 py-3 text-[var(--background)] shadow-2xl backdrop-blur-xl">
               <p className="text-sm font-medium">{lastDeletion.ids.length === 1 ? "Item" : `${lastDeletion.ids.length} items`} moved to Trash</p>

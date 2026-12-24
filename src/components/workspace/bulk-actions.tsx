@@ -4,6 +4,8 @@ import { TrashIcon, XIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Surface } from "@/components/ui/surface";
 import { motion, AnimatePresence } from "framer-motion";
+import { useWorkHub } from "@/lib/work-hub-store";
+import { cn } from "@/lib/utils";
 
 type BulkActionsProps = {
   selectedCount: number;
@@ -18,6 +20,8 @@ export function BulkActions({
   onDelete,
   noun,
 }: BulkActionsProps) {
+  const { lastDeletion } = useWorkHub();
+
   return (
     <AnimatePresence>
       {selectedCount > 0 && (
@@ -25,14 +29,18 @@ export function BulkActions({
           initial={{ y: 100, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 100, opacity: 0 }}
-          className="fixed bottom-8 left-1/2 z-50 -translate-x-1/2"
+          className={cn(
+            "fixed left-1/2 z-50 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2",
+            // Clear of the Undo message, which sits at the bottom.
+            lastDeletion ? "bottom-28" : "bottom-8",
+          )}
         >
-          <Surface className="flex items-center gap-6 px-6 py-4 shadow-2xl">
-            <div className="flex items-center gap-3 border-r border-[var(--line)] pr-6">
+          <Surface className="flex items-center gap-3 px-4 py-4 shadow-2xl sm:gap-6 sm:px-6">
+            <div className="flex items-center gap-3 border-r border-[var(--line)] pr-3 sm:pr-6">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-[var(--accent-foreground)]">
                 {selectedCount}
               </span>
-              <span className="text-sm font-medium text-[var(--foreground)]">
+              <span className="sr-only text-sm font-medium text-[var(--foreground)] sm:not-sr-only">
                 {noun}{selectedCount === 1 ? "" : "s"} selected
               </span>
             </div>

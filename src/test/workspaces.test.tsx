@@ -8,7 +8,7 @@ import {
   leaveWorkspace,
   removeMember,
 } from "@/lib/workspaces";
-import { denyWrites, listDocs, readDoc, seedDoc, setFakeUser } from "@/test/fakes/firebase-fake";
+import { denyWrites, listDocs, neverConfirmWrites, readDoc, seedDoc, setFakeUser } from "@/test/fakes/firebase-fake";
 import { giveWorkspaceTo, settle, signInWithWorkspace, testUser, TEST_WORKSPACE_ID, workspaceDocPath } from "@/test/test-utils";
 
 vi.mock("next/navigation", async (original) => ({
@@ -76,6 +76,24 @@ describe("invite links", () => {
     await settle();
     expect(screen.queryByText("This link did not work")).not.toBeInTheDocument();
     expect([...listDocs("workspaces").keys()]).toEqual([TEST_WORKSPACE_ID]);
+  });
+
+  it("are not held up by the warning about unsaved changes", async () => {
+    const link = await createInvite(testUser.uid, TEST_WORKSPACE_ID);
+    const privateDoc = `private_workspaces/${TEST_WORKSPACE_ID}_sam`;
+    setFakeUser(sam);
+    neverConfirmWrites([privateDoc]);
+    render(
+      <WorkHubProvider>
+        <InviteContent inviteId={link} />
+      </WorkHubProvider>,
+    );
+    await waitFor(() => expect(readDoc(privateDoc)).toBeDefined());
+    await settle();
+
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(false);
   });
 });
 

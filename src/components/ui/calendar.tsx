@@ -22,7 +22,11 @@ type CalendarProps = {
   tasks: Task[];
   projects: Project[];
   startWeekOnMonday?: boolean;
+  onOpenItem: (type: "tasks" | "projects", id: string) => void;
 };
+
+const itemStyle =
+  "relative w-full shrink-0 truncate rounded-lg border border-[var(--line)] px-2 text-left text-[10px] shadow-sm transition hover:border-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]";
 
 /** Due dates are plain days, so they must not shift with the reader's time zone. */
 function fallsOn(date: string | null, day: Date) {
@@ -34,6 +38,7 @@ export function Calendar({
   tasks,
   projects,
   startWeekOnMonday = false,
+  onOpenItem,
 }: CalendarProps) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
 
@@ -142,24 +147,34 @@ export function Calendar({
 
                 <div className="flex flex-col gap-1.5 overflow-hidden">
                   {dayProjects.map((project) => (
-                    <div
+                    <button
                       key={project.id}
-                      className="group relative truncate rounded-lg border border-[var(--line)] bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] px-2 py-1.5 text-[10px] font-semibold text-[var(--foreground)] shadow-sm"
+                      type="button"
+                      title={project.name}
+                      onClick={() => onOpenItem("projects", project.id)}
+                      className={cn(
+                        itemStyle,
+                        "bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] py-1.5 font-semibold text-[var(--foreground)]",
+                      )}
                     >
-                      <div className="absolute left-0 top-0 h-full w-1 bg-[var(--accent)]" />
+                      <span className="absolute left-0 top-0 h-full w-1 bg-[var(--accent)]" />
                       {project.name}
-                    </div>
+                    </button>
                   ))}
                   {dayTasks.map((task) => (
-                    <div
+                    <button
                       key={task.id}
+                      type="button"
+                      title={task.title}
+                      onClick={() => onOpenItem("tasks", task.id)}
                       className={cn(
-                        "truncate rounded-lg border border-[var(--line)] bg-[var(--surface-strong)] px-2 py-1 text-[10px] font-medium text-[var(--muted)] shadow-sm transition hover:text-[var(--foreground)]",
+                        itemStyle,
+                        "bg-[var(--surface-strong)] py-1 font-medium text-[var(--muted)]",
                         task.completed && "line-through opacity-50"
                       )}
                     >
                       {task.title}
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
