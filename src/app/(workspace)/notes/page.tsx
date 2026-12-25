@@ -166,11 +166,11 @@ export default function NotesPage() {
                   <div className="space-y-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2 mb-1">
-                        <h2 className="text-lg font-semibold text-[var(--foreground)]">
+                        <h2 className="text-2xl text-[var(--foreground)]">
                           {note.title}
                         </h2>
                         {note.visibility === "private" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warning)]">
+                          <span className="inline-flex items-center gap-1 border border-current/35 px-2 py-0.5 font-mono text-[11px] uppercase leading-5 text-[var(--warning)]">
                             <LockIcon className="h-3 w-3" />
                             Private
                           </span>

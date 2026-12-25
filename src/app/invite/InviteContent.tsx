@@ -69,7 +69,7 @@ export default function InviteContent({ inviteId }: { inviteId: string }) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--background)]">
+    <div className="flex min-h-screen items-center justify-center bg-[var(--canvas)]">
       <div className="text-[var(--muted)] animate-pulse">Joining workspace...</div>
     </div>
   );
@@ -85,13 +85,13 @@ function InviteMessage({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--background)] p-6">
+    <div className="flex min-h-screen items-center justify-center bg-[var(--canvas)] p-6">
       <Surface className="w-full max-w-md space-y-6 p-8 text-center">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[var(--surface-strong)] text-[var(--foreground)]">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center bg-[var(--surface-strong)] text-[var(--foreground)]">
           <UserIcon className="h-8 w-8" />
         </div>
         <div className="space-y-2">
-          <h1 className="text-xl font-bold text-[var(--foreground)]">{title}</h1>
+          <h1 className="text-3xl text-[var(--foreground)]">{title}</h1>
           <p className="text-sm text-[var(--muted)]">{text}</p>
         </div>
         {children}

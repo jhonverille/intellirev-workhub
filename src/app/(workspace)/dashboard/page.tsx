@@ -66,13 +66,13 @@ export default function DashboardPage() {
       />
       
       {invitationRequests.length > 0 && (
-        <Surface className="p-6 border-2 border-[var(--accent)] bg-[var(--accent-faint)]">
+        <Surface className="p-6 border-t-4 border-t-[var(--accent)]">
           <div className="flex items-center gap-3">
-            <span className="rounded-3xl bg-[var(--accent)] p-3 text-white shadow-sm ring-4 ring-[var(--accent-faint)]">
+            <span className="text-[var(--accent)]">
               <UserIcon className="h-6 w-6" />
             </span>
             <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
+              <h2 className="text-3xl text-[var(--foreground)]">
                 Collaboration Invitations
               </h2>
               <p className="text-sm text-[var(--muted)]">
@@ -85,11 +85,11 @@ export default function DashboardPage() {
             {invitationRequests.map((req) => (
               <div 
                 key={req.id} 
-                className="flex items-center justify-between gap-4 p-4 rounded-[20px] bg-[var(--surface)] border border-[var(--line)] shadow-sm"
+                className="flex items-center justify-between gap-4 p-4 bg-[var(--surface)] border border-[var(--line)]"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--accent-faint)] px-2 py-0.5 rounded">
+                    <span className="text-[10px] font-mono uppercase text-[var(--accent)] bg-[var(--accent-faint)] px-2 py-0.5">
                       {req.itemType}
                     </span>
                     <span className="text-[10px] text-[var(--muted)]">from {req.fromName}</span>
@@ -99,13 +99,13 @@ export default function DashboardPage() {
                 <div className="flex gap-2 shrink-0">
                   <button 
                     onClick={() => respondToAssignment(req.id, "accepted")}
-                    className="h-8 px-3 rounded-full bg-[var(--accent)] text-xs font-bold text-white hover:scale-105 transition active:scale-95 shadow-lg shadow-[var(--accent-faint)]"
+                    className="h-8 px-3 bg-[var(--primary)] text-xs font-medium uppercase text-[var(--background)] transition hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]"
                   >
                     Accept
                   </button>
                   <button 
                     onClick={() => respondToAssignment(req.id, "declined")}
-                    className="h-8 px-3 rounded-full bg-[var(--surface-strong)] text-xs font-bold text-[var(--muted)] hover:bg-[var(--line)] transition active:scale-95"
+                    className="h-8 px-3 text-xs font-medium uppercase text-[var(--foreground)] ring-1 ring-inset ring-[var(--line-strong)] transition hover:bg-[var(--surface-strong)]"
                   >
                     Decline
                   </button>
@@ -153,11 +153,11 @@ export default function DashboardPage() {
       <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <Surface className="p-6">
           <div className="flex items-center gap-3">
-            <span className="rounded-3xl bg-[var(--surface-strong)] p-3 text-[var(--accent)]">
+            <span className="text-[var(--accent)]">
               <SparkIcon />
             </span>
             <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
+              <h2 className="text-3xl text-[var(--foreground)]">
                 Today&apos;s focus
               </h2>
               <p className="text-sm text-[var(--muted)]">
@@ -171,7 +171,7 @@ export default function DashboardPage() {
               focusTasks.map((task) => (
                 <div
                   key={task.id}
-                  className="rounded-[24px] border border-[var(--line)] bg-[var(--surface)] p-5"
+                  className="border border-[var(--line)] bg-[var(--surface)] p-5"
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={getTaskStatusTone(task.status)}>{task.status}</Badge>
@@ -181,7 +181,7 @@ export default function DashboardPage() {
                       </Badge>
                     ) : null}
                   </div>
-                  <h3 className="mt-4 text-lg font-semibold text-[var(--foreground)]">
+                  <h3 className="mt-4 text-2xl text-[var(--foreground)]">
                     {task.title}
                   </h3>
                   <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
@@ -190,7 +190,7 @@ export default function DashboardPage() {
                 </div>
               ))
             ) : (
-              <div className="rounded-[24px] border border-dashed border-[var(--line)] p-6 text-sm text-[var(--muted)]">
+              <div className="border border-dashed border-[var(--line)] p-6 text-sm text-[var(--muted)]">
                 Nothing urgent is demanding your attention right now. That is a good
                 sign.
               </div>
@@ -200,11 +200,11 @@ export default function DashboardPage() {
 
         <Surface className="p-6">
           <div className="flex items-center gap-3">
-            <span className="rounded-3xl bg-[var(--surface-strong)] p-3 text-[var(--accent)]">
+            <span className="text-[var(--accent)]">
               <CalendarIcon />
             </span>
             <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
+              <h2 className="text-3xl text-[var(--foreground)]">
                 Project status
               </h2>
               <p className="text-sm text-[var(--muted)]">
@@ -226,9 +226,9 @@ export default function DashboardPage() {
                     {item.count}
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-[var(--surface-strong)]">
+                <div className="h-2 bg-[var(--surface-strong)]">
                   <div
-                    className="h-2 rounded-full bg-[var(--accent)]"
+                    className="h-2 bg-[var(--accent)]"
                     style={{
                       width: `${viewableProjects.length ? (item.count / viewableProjects.length) * 100 : 0}%`,
                     }}
@@ -244,7 +244,7 @@ export default function DashboardPage() {
         <Surface className="p-6">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
+              <h2 className="text-3xl text-[var(--foreground)]">
                 Recent tasks
               </h2>
               <p className="text-sm text-[var(--muted)]">
@@ -257,13 +257,13 @@ export default function DashboardPage() {
             {recentTasks.map((task) => (
               <div
                 key={task.id}
-                className="flex flex-col gap-3 rounded-[24px] border border-[var(--line)] p-4 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 border border-[var(--line)] p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold text-[var(--foreground)]">{task.title}</p>
                       {task.visibility === "private" && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--warning)]">
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase text-[var(--warning)]">
                           <LockIcon className="h-3 w-3" />
                           Private
                         </span>
@@ -282,7 +282,7 @@ export default function DashboardPage() {
         <Surface className="p-6">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
+              <h2 className="text-3xl text-[var(--foreground)]">
                 Recent notes
               </h2>
               <p className="text-sm text-[var(--muted)]">
@@ -295,13 +295,13 @@ export default function DashboardPage() {
             {recentNotes.map((note) => (
               <div
                 key={note.id}
-                className="rounded-[24px] border border-[var(--line)] p-4"
+                className="border border-[var(--line)] p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold text-[var(--foreground)]">{note.title}</p>
                       {note.visibility === "private" && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--warning)]">
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase text-[var(--warning)]">
                           <LockIcon className="h-3 w-3" />
                           Private
                         </span>

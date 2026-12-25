@@ -49,7 +49,7 @@ function AssigneeAvatars({
             <div
               key={id}
               title={member?.displayName ?? member?.email ?? id}
-              className="h-5 w-5 rounded-full bg-[var(--accent-muted)] border border-[var(--background)] flex items-center justify-center text-[8px] font-bold text-[var(--accent)]"
+              className="h-5 w-5 bg-[var(--accent-muted)] border border-[var(--background)] flex items-center justify-center text-[8px] font-bold text-[var(--accent)]"
             >
               {initials}
             </div>
@@ -77,7 +77,7 @@ export function AttributionRow({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 mt-2 border-t border-[var(--line)] text-xs text-[var(--muted)]">
       {isPrivate && (
-        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warning)]">
+        <span className="inline-flex items-center gap-1 border border-current/35 px-2 py-0.5 font-mono text-[11px] uppercase leading-5 text-[var(--warning)]">
           <LockIcon className="h-3 w-3" />
           Private
         </span>

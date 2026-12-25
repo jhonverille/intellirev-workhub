@@ -1,5 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import LinksPage from "@/app/(workspace)/links/page";
+import NotesPage from "@/app/(workspace)/notes/page";
 import ProjectsPage from "@/app/(workspace)/projects/page";
 import TasksPage from "@/app/(workspace)/tasks/page";
 import type { Project } from "@/lib/types";
@@ -7,6 +9,8 @@ import {
   emptyContent,
   makeTask,
   readItem,
+  readPrivateData,
+  readStoredItems,
   renderWithProvider,
   signInWithWorkspace,
   testUser,
@@ -45,6 +49,66 @@ describe("editing an item from an older version", () => {
 
     await waitFor(() => expect(readItem("old")).toMatchObject({ description: "Updated" }));
     expect(readItem("old")?.visibility).not.toBe("private");
+  });
+});
+
+describe("a new item", () => {
+  it.each([
+    ["New task", TasksPage],
+    ["New project", ProjectsPage],
+    ["New note", NotesPage],
+    ["Save link", LinksPage],
+  ])("starts as shared with the workspace (%s)", async (button, Page) => {
+    signInWithWorkspace(emptyContent);
+    renderWithProvider(<Page />);
+    await userEvent.click(await screen.findByRole("button", { name: button }));
+    expect(screen.getByLabelText("Privacy")).toHaveValue("public");
+  });
+
+  it("is saved where only its owner can read it when made private", async () => {
+    signInWithWorkspace(emptyContent);
+    const user = userEvent.setup();
+    renderWithProvider(<TasksPage />);
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    await user.type(screen.getByLabelText("Title"), "Just for me");
+    await user.selectOptions(screen.getByLabelText("Privacy"), "private");
+    await user.click(screen.getByRole("button", { name: "Create task" }));
+
+    await waitFor(() =>
+      expect(readPrivateData().tasks).toMatchObject([{ title: "Just for me", visibility: "private" }]),
+    );
+    expect(readStoredItems().size).toBe(0);
+  });
+
+  it("shows a task as private while a private project is chosen", async () => {
+    signInWithWorkspace({
+      ...emptyContent,
+      projects: [
+        {
+          id: "secret",
+          name: "Secret project",
+          description: "",
+          status: "active",
+          deadline: null,
+          assigneeIds: [testUser.uid],
+          ownerId: testUser.uid,
+          visibility: "private",
+          createdAt: new Date(0).toISOString(),
+          updatedAt: new Date(0).toISOString(),
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderWithProvider(<TasksPage />);
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    await screen.findByRole("option", { name: "Secret project" });
+    await user.selectOptions(screen.getByLabelText("Project"), "secret");
+    expect(screen.getByLabelText("Privacy")).toHaveValue("private");
+    expect(screen.getByLabelText("Privacy")).toBeDisabled();
+
+    await user.selectOptions(screen.getByLabelText("Project"), "");
+    expect(screen.getByLabelText("Privacy")).toHaveValue("public");
+    expect(screen.getByLabelText("Privacy")).toBeEnabled();
   });
 });
 

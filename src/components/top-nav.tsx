@@ -105,38 +105,34 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--background)_88%,transparent)] backdrop-blur-xl">
-      <div className="px-4 py-4 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-3">
+    <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[var(--background)]">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-6 md:h-20 md:flex-nowrap md:py-0 lg:px-8">
+        <button
+          onClick={onOpenSidebar}
+          className="border border-[var(--line)] bg-[var(--surface)] p-2.5 text-[var(--foreground)] transition hover:bg-[var(--surface-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] lg:hidden"
+          aria-label="Open navigation"
+        >
+          <MenuIcon />
+        </button>
+
+        <p className="min-w-0 truncate md:shrink-0 xl:shrink font-mono text-xs uppercase text-[var(--muted)]">
+          <span className="hidden sm:inline md:hidden xl:inline">{data.name || "Workspace"} / </span>
+          <span className="text-[var(--foreground)]">{pageTitle}</span>
+        </p>
+
+        <div className="ml-auto flex shrink-0 items-center gap-3 md:order-last md:ml-0 md:h-full md:border-l md:border-[var(--line)] md:pl-6">
           <button
-            onClick={onOpenSidebar}
-            className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-2.5 text-[var(--foreground)] shadow-sm transition hover:bg-[var(--surface-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] lg:hidden"
-            aria-label="Open navigation"
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+            className="border border-[var(--line)] bg-[var(--surface)] p-2.5 text-[var(--foreground)] transition hover:bg-[var(--surface-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            aria-label="Toggle dark mode"
           >
-            <MenuIcon />
+            {isDark ? <SunIcon /> : <MoonIcon />}
           </button>
 
-          <div className="min-w-0">
-            <p className="text-sm text-[var(--muted)]">{data.name || "Workspace"}</p>
-            <h1 className="truncate text-xl font-semibold tracking-tight text-[var(--foreground)]">
-              {pageTitle}
-            </h1>
-          </div>
-
-          <div className="ml-auto flex items-center gap-3">
-            <button
-              onClick={() => setTheme(isDark ? "light" : "dark")}
-              className="rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-2.5 text-[var(--foreground)] shadow-sm transition hover:bg-[var(--surface-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              aria-label="Toggle dark mode"
-            >
-              {isDark ? <SunIcon /> : <MoonIcon />}
-            </button>
-
-            <UserButton />
-          </div>
+          <UserButton />
         </div>
 
-        <div className="relative mt-4 max-w-xl md:ml-auto">
+        <div className="relative w-full md:ml-auto md:max-w-md">
           <div className="relative">
             <SearchIcon className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
             <input
@@ -177,7 +173,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
                 }
               }}
               placeholder="Search tasks, notes, projects, and links"
-              className="h-11 w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] pl-11 pr-11 text-sm text-[var(--foreground)] shadow-sm outline-none transition focus:border-[var(--accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
+              className="h-11 w-full border border-[var(--line-strong)] bg-[var(--surface)] pl-11 pr-11 text-sm text-[var(--foreground)] outline-none transition focus:border-[var(--accent)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--accent)_18%,transparent)]"
             />
             {searchQuery ? (
               <button
@@ -186,7 +182,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
                   setSearchQuery("");
                   setShowResults(false);
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 aria-label="Clear global search"
               >
                 <XIcon className="h-4 w-4" />
@@ -198,7 +194,7 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
             <div
               id={resultsId}
               role="listbox"
-              className="absolute left-0 right-0 top-[calc(100%+0.65rem)] overflow-hidden rounded-[28px] border border-[var(--line)] bg-[var(--background)] shadow-xl"
+              className="absolute left-0 right-0 top-[calc(100%+0.65rem)] overflow-hidden border border-[var(--line)] bg-[var(--background)] shadow-xl"
             >
               {searchResults.length ? (
                 <div className="p-2">
@@ -210,11 +206,11 @@ export function TopNav({ onOpenSidebar }: TopNavProps) {
                       role="option"
                       aria-selected={activeIndex === index}
                       onMouseEnter={() => setActiveIndex(index)}
-                      className="flex items-center justify-between gap-3 rounded-2xl px-3 py-3 transition hover:bg-[var(--surface-strong)] data-[active=true]:bg-[var(--surface-strong)]"
+                      className="flex items-center justify-between gap-3 px-3 py-3 transition hover:bg-[var(--surface-strong)] data-[active=true]:bg-[var(--surface-strong)]"
                       data-active={activeIndex === index}
                     >
                       <div className="flex items-center gap-3">
-                        <span className="rounded-2xl bg-[var(--surface-strong)] p-2 text-[var(--accent)]">
+                        <span className="p-2 text-[var(--accent)]">
                           {item.icon}
                         </span>
                         <div>

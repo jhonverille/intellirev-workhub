@@ -48,28 +48,28 @@ export default function TrashPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-        <SectionHeader
-          eyebrow="Deleted items"
-          title="Trash"
-          description="Items kept here for safety. You can restore them to their original location or delete them permanently."
-        />
-        {ownCount > 0 && (
-          <button
-            onClick={() => {
-              const scope = `Permanently delete your ${ownCount} ${ownCount === 1 ? "item" : "items"} in the trash?`;
-              const others = hasOthers ? " Items belonging to other members will stay." : "";
-              if (confirm(`${scope}${others} This cannot be undone.`)) {
-                emptyTrash();
-              }
-            }}
-            className="flex items-center gap-2 rounded-2xl bg-[var(--warning-soft)] px-5 py-2.5 text-sm font-semibold text-[var(--warning)] transition hover:bg-[var(--warning)] hover:text-white"
-          >
-            <TrashIcon className="h-4 w-4" />
-            Empty trash
-          </button>
-        )}
-      </div>
+      <SectionHeader
+        eyebrow="Deleted items"
+        title="Trash"
+        description="Items kept here for safety. You can restore them to their original location or delete them permanently."
+        action={
+          ownCount > 0 ? (
+            <button
+              onClick={() => {
+                const scope = `Permanently delete your ${ownCount} ${ownCount === 1 ? "item" : "items"} in the trash?`;
+                const others = hasOthers ? " Items belonging to other members will stay." : "";
+                if (confirm(`${scope}${others} This cannot be undone.`)) {
+                  emptyTrash();
+                }
+              }}
+              className="flex items-center gap-2 h-11 shrink-0 px-5 text-[13px] font-medium uppercase text-[var(--danger)] ring-1 ring-inset ring-current transition hover:bg-[var(--danger-soft)]"
+            >
+              <TrashIcon className="h-4 w-4" />
+              Empty trash
+            </button>
+          ) : null
+        }
+      />
 
       <div className="flex flex-wrap gap-2">
         {(["all", "tasks", "projects", "notes", "links"] as const).map((t) => (
@@ -77,7 +77,7 @@ export default function TrashPage() {
             key={t}
             onClick={() => setFilter(t)}
             className={cn(
-              "rounded-xl px-4 py-2 text-sm font-medium transition",
+              "px-4 py-2 text-sm font-medium transition",
               filter === t
                 ? "bg-[var(--foreground)] text-[var(--background)]"
                 : "bg-[var(--surface-strong)] text-[var(--muted)] hover:text-[var(--foreground)]"
@@ -93,12 +93,12 @@ export default function TrashPage() {
           filteredItems.map((item) => (
             <Surface key={item.id} className="flex items-center justify-between gap-4 p-4 sm:p-5">
               <div className="flex items-center gap-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--surface-strong)] text-[var(--accent)]">
+                <div className="flex h-10 w-10 items-center justify-center bg-[var(--surface-strong)] text-[var(--accent)]">
                   {iconMap[item.type]}
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-semibold text-[var(--foreground)]">
+                    <h3 className="text-2xl text-[var(--foreground)]">
                       {"title" in item ? item.title : "name" in item ? item.name : "Untitled"}
                     </h3>
                     <Badge tone="neutral" className="text-[10px] uppercase tracking-wider">
@@ -117,7 +117,7 @@ export default function TrashPage() {
                     onClick={() => restoreItem(item.type, item.id)}
                     title="Restore"
                     aria-label="Restore"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--surface-strong)] text-[var(--foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]"
+                    className="flex h-9 w-9 items-center justify-center bg-[var(--surface-strong)] text-[var(--foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]"
                   >
                     <RotateCcwIcon className="h-4 w-4" />
                   </button>
@@ -129,7 +129,7 @@ export default function TrashPage() {
                     }}
                     title="Delete permanently"
                     aria-label="Delete permanently"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--surface-strong)] text-[var(--warning)] transition hover:bg-[var(--warning)] hover:text-white"
+                    className="flex h-9 w-9 items-center justify-center bg-[var(--surface-strong)] text-[var(--danger)] transition hover:bg-[var(--danger)] hover:text-[var(--background)]"
                   >
                     <TrashIcon className="h-4 w-4" />
                   </button>
@@ -138,11 +138,11 @@ export default function TrashPage() {
             </Surface>
           ))
         ) : (
-          <div className="flex flex-col items-center justify-center rounded-[32px] border border-dashed border-[var(--line)] py-20 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[var(--surface-strong)] text-[var(--muted)]">
+          <div className="flex flex-col items-center justify-center border border-dashed border-[var(--line)] py-20 text-center">
+            <div className="flex h-16 w-16 items-center justify-center bg-[var(--surface-strong)] text-[var(--muted)]">
               <TrashIcon className="h-8 w-8" />
             </div>
-            <h3 className="mt-4 font-semibold text-[var(--foreground)]">Trash is empty</h3>
+            <h3 className="text-2xl mt-4 text-[var(--foreground)]">Trash is empty</h3>
             <p className="mt-2 text-sm text-[var(--muted)]">
               When you delete items, they will appear here for a second chance.
             </p>

@@ -115,7 +115,7 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
           )}
 
           {item.visibility === "private" && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warning)]">
+            <span className="inline-flex items-center gap-1 border border-current/35 px-2 py-0.5 font-mono text-[11px] uppercase leading-5 text-[var(--warning)]">
               <LockIcon className="h-3.5 w-3.5" />
               Private Item
             </span>
@@ -131,37 +131,37 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
 
         {/* Description / Content Section */}
         <div className="space-y-2">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+          <h4 className="eyebrow">
             {itemType === "note" ? "Content" : "Description"}
           </h4>
-          <div className="rounded-2xl bg-[var(--surface-strong)] p-4 text-sm leading-6 text-[var(--foreground)] border border-[var(--line)] whitespace-pre-wrap">
+          <div className="bg-[var(--surface-strong)] p-4 text-sm leading-6 text-[var(--foreground)] border border-[var(--line)] whitespace-pre-wrap">
             {description || <span className="italic text-[var(--muted)]">No description provided.</span>}
           </div>
         </div>
 
         {/* Assigned Team Members Row */}
         <div className="space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+          <h4 className="eyebrow">
             Collaborators
           </h4>
           <div className="flex flex-wrap items-center gap-3">
             {/* Creator / Owner */}
-            <div className="flex items-center gap-2 rounded-xl bg-[var(--surface-strong)] px-3 py-1.5 border border-[var(--line)]">
+            <div className="flex items-center gap-2 bg-[var(--surface-strong)] px-3 py-1.5 border border-[var(--line)]">
               {owner?.photoURL ? (
                 <img
                   src={owner.photoURL}
                   alt={owner.displayName || "Owner"}
-                  className="h-5 w-5 rounded-full object-cover"
+                  className="h-5 w-5 object-cover"
                 />
               ) : (
-                <div className="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-[10px] font-bold text-white uppercase">
+                <div className="flex h-5 w-5 items-center justify-center bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-foreground)] uppercase">
                   {owner?.displayName?.charAt(0) || owner?.email?.charAt(0) || "O"}
                 </div>
               )}
               <span className="text-xs font-medium text-[var(--foreground)]">
                 {owner?.displayName || owner?.email || "Former member"}
               </span>
-              <span className="text-[10px] font-semibold text-[var(--accent)] uppercase tracking-wider bg-[var(--accent-soft)] px-1.5 py-0.2 rounded">
+              <span className="text-[10px] font-semibold text-[var(--accent)] uppercase tracking-wider bg-[var(--accent-soft)] px-1.5 py-0.2">
                 Creator
               </span>
             </div>
@@ -173,23 +173,23 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
               return (
                 <div
                   key={assigneeId}
-                  className="flex items-center gap-2 rounded-xl bg-[var(--surface-strong)] px-3 py-1.5 border border-[var(--line)]"
+                  className="flex items-center gap-2 bg-[var(--surface-strong)] px-3 py-1.5 border border-[var(--line)]"
                 >
                   {member.photoURL ? (
                     <img
                       src={member.photoURL}
                       alt={member.displayName || "Assignee"}
-                      className="h-5 w-5 rounded-full object-cover"
+                      className="h-5 w-5 object-cover"
                     />
                   ) : (
-                    <div className="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-[10px] font-bold text-white uppercase">
+                    <div className="flex h-5 w-5 items-center justify-center bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-foreground)] uppercase">
                       {member.displayName?.charAt(0) || member.email?.charAt(0) || "A"}
                     </div>
                   )}
                   <span className="text-xs font-medium text-[var(--foreground)]">
                     {member.displayName || member.email}
                   </span>
-                  <span className="text-[10px] font-semibold text-[var(--muted)] uppercase tracking-wider bg-[var(--surface)] px-1.5 py-0.2 rounded">
+                  <span className="text-[10px] font-semibold text-[var(--muted)] uppercase tracking-wider bg-[var(--surface)] px-1.5 py-0.2">
                     Assignee
                   </span>
                 </div>
@@ -200,7 +200,7 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
 
         {/* Updates Log / History Section */}
         <div className="border-t border-[var(--line)] pt-6 space-y-4">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)] flex items-center gap-2">
+          <h4 className="eyebrow flex items-center gap-2">
             <ClockIcon className="h-4 w-4" />
             Updates Log ({item.updates?.length || 0})
           </h4>
@@ -208,7 +208,7 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
           {/* Scrollable Thread */}
           <div className="space-y-4 max-h-[300px] overflow-y-auto pr-1">
             {!item.updates || item.updates.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-6 text-center text-[var(--muted)] bg-[var(--surface-strong)] rounded-2xl border border-dashed border-[var(--line)]">
+              <div className="flex flex-col items-center justify-center py-6 text-center text-[var(--muted)] bg-[var(--surface-strong)] border border-dashed border-[var(--line)]">
                 <ClockIcon className="h-8 w-8 text-[var(--muted)] mb-2 opacity-50" />
                 <p className="text-sm font-medium">No updates posted yet</p>
                 <p className="text-xs max-w-sm mt-1">
@@ -219,16 +219,16 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
               item.updates.map((update) => (
                 <div
                   key={update.id}
-                  className="flex items-start gap-3 rounded-2xl bg-[var(--surface-strong)] p-4 border border-[var(--line)] shadow-sm hover:border-[var(--accent)] transition-colors duration-200"
+                  className="flex items-start gap-3 bg-[var(--surface-strong)] p-4 border border-[var(--line)] hover:border-[var(--accent)] transition-colors duration-200"
                 >
                   {update.authorPhotoURL ? (
                     <img
                       src={update.authorPhotoURL}
                       alt={update.authorName}
-                      className="h-8 w-8 rounded-full object-cover border border-[var(--line)] mt-0.5"
+                      className="h-8 w-8 object-cover border border-[var(--line)] mt-0.5"
                     />
                   ) : (
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-xs font-bold text-white uppercase border border-[var(--line)] mt-0.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center bg-[var(--accent)] text-xs font-bold text-[var(--accent-foreground)] uppercase border border-[var(--line)] mt-0.5">
                       {update.authorName.charAt(0)}
                     </div>
                   )}
@@ -259,7 +259,7 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
                   value={updateContent}
                   onChange={(e) => setUpdateContent(e.target.value)}
                   rows={3}
-                  className="bg-[var(--surface)] border border-[var(--line)] focus:border-[var(--accent)] rounded-2xl p-3 resize-none text-sm text-[var(--foreground)]"
+                  className="bg-[var(--surface)] border border-[var(--line)] focus:border-[var(--accent)] p-3 resize-none text-sm text-[var(--foreground)]"
                   required
                 />
                 <div className="flex justify-end">
@@ -269,7 +269,7 @@ export function DetailDialog({ open, onClose, itemType, itemId }: DetailDialogPr
                 </div>
               </form>
             ) : (
-              <div className="rounded-2xl bg-[var(--warning-soft)] p-3 border border-[var(--line)] text-center">
+              <div className="bg-[var(--warning-soft)] p-3 border border-[var(--line)] text-center">
                 <p className="text-xs font-medium text-[var(--warning)]">
                   Only the creator and assigned team members can post updates on this item.
                 </p>

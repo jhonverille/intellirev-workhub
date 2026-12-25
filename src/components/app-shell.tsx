@@ -20,7 +20,7 @@ function WorkspaceUnavailable() {
 
   return (
     <Surface role="alert" className="mx-auto w-full max-w-md space-y-4 p-8 text-center">
-      <h2 className="text-xl font-semibold text-[var(--foreground)]">Workspace unavailable</h2>
+      <h2 className="text-3xl text-[var(--foreground)]">Workspace unavailable</h2>
       <p className="text-sm leading-6 text-[var(--muted)]">{workspaceLoadError}</p>
       <div className="flex flex-col gap-2">
         <Button onClick={() => window.location.reload()}>Try again</Button>
@@ -88,9 +88,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (initialized && !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-6">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--canvas)] px-6">
         <Surface className="w-full max-w-lg p-8">
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--foreground)]">
+          <h1 className="text-4xl text-[var(--foreground)]">
             Sign in to Work Hub
           </h1>
           <p className="mb-6 mt-2 text-sm leading-6 text-[var(--muted)]">
@@ -107,12 +107,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-6">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--canvas)] px-6">
         <Surface className="w-full max-w-lg p-8">
-          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">
+          <p className="eyebrow">
             Loading workspace
           </p>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[var(--foreground)]">
+          <h1 className="mt-3 text-4xl text-[var(--foreground)]">
             Getting your hub ready
           </h1>
           <p className="mt-2 text-sm leading-6 text-[var(--muted)]">
@@ -124,11 +124,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
+    <div className="flex min-h-screen flex-col bg-[var(--canvas)] text-[var(--foreground)] lg:px-6 lg:pt-6 xl:px-10 xl:pt-10">
       <Suspense fallback={null}>
         <TopProgressBar />
       </Suspense>
-      <div className="flex min-h-screen">
+      {/* overflow-clip, not hidden, which would stop the header from sticking. */}
+      <div className="flex flex-1 overflow-clip bg-[var(--background)] lg:rounded-t-[20px]">
         <div className="hidden lg:block">
           <Sidebar />
         </div>
@@ -136,7 +137,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {sidebarOpen ? (
           <div className="fixed inset-0 z-40 flex lg:hidden">
             <button
-              className="flex-1 bg-[rgba(15,23,42,0.28)] backdrop-blur-sm"
+              className="flex-1 bg-[rgba(13,13,12,0.5)]"
               onClick={() => setSidebarOpen(false)}
               aria-label="Close navigation"
             />
@@ -159,7 +160,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <button
                       onClick={clearSaveError}
                       aria-label="Dismiss"
-                      className="shrink-0 rounded-lg p-1 text-[var(--warning)]"
+                      className="shrink-0 p-1 text-[var(--warning)]"
                     >
                       <XIcon className="h-4 w-4" />
                     </button>
@@ -190,13 +191,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             exit={{ opacity: 0, scale: 0.95 }}
             className="fixed bottom-6 left-1/2 z-50 w-max -translate-x-1/2 sm:bottom-10"
           >
-            <div className="flex items-center gap-4 rounded-2xl bg-[var(--foreground)] px-4 py-3 text-[var(--background)] shadow-2xl backdrop-blur-xl">
+            <div className="flex items-center gap-4 bg-[var(--foreground)] px-4 py-3 text-[var(--background)] shadow-2xl backdrop-blur-xl">
               <p className="text-sm font-medium">{lastDeletion.ids.length === 1 ? "Item" : `${lastDeletion.ids.length} items`} moved to Trash</p>
               <div className="h-4 w-px bg-[var(--background)] opacity-20" />
               <div className="flex items-center gap-1">
                 <button
                   onClick={undoLastDeletion}
-                  className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-bold transition hover:bg-[rgba(255,255,255,0.1)]"
+                  className="flex items-center gap-1.5 px-2 py-1 text-sm font-bold transition hover:text-[var(--accent)]"
                 >
                   <RotateCcwIcon className="h-3.5 w-3.5" />
                   Undo
@@ -204,7 +205,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   onClick={clearLastDeletion}
                   aria-label="Dismiss"
-                  className="flex h-7 w-7 items-center justify-center rounded-lg transition hover:bg-[rgba(255,255,255,0.1)]"
+                  className="flex h-7 w-7 items-center justify-center transition hover:text-[var(--accent)]"
                 >
                   <XIcon className="h-4 w-4" />
                 </button>

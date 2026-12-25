@@ -233,7 +233,7 @@ export default function TasksPage() {
                         onClick={() => toggleTaskCompletion(task.id)}
                         aria-pressed={task.completed}
                         disabled={!canContributeTo(task)}
-                        className={`disabled:cursor-not-allowed disabled:opacity-50 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
+                        className={`disabled:cursor-not-allowed disabled:opacity-50 flex h-10 w-10 shrink-0 items-center justify-center border ${
                           task.completed
                             ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
                             : "border-[var(--muted)] bg-[var(--surface-strong)] text-[var(--muted)] enabled:hover:border-[var(--accent)] enabled:hover:text-[var(--accent)]"
@@ -247,7 +247,7 @@ export default function TasksPage() {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-lg font-semibold text-[var(--foreground)]">
+                        <h2 className="text-2xl text-[var(--foreground)]">
                           {task.title}
                         </h2>
                         <Badge tone={getTaskStatusTone(task.status)}>{task.status}</Badge>
@@ -267,12 +267,12 @@ export default function TasksPage() {
                           {task.dueDate ? formatDate(task.dueDate) : "No due date"}
                         </span>
                         {isOverdue(task.dueDate) && !task.completed ? (
-                          <span className="rounded-full bg-[var(--danger-soft)] px-3 py-1 text-xs font-semibold text-[var(--danger)]">
+                          <span className="bg-[var(--danger-soft)] px-2 py-0.5 font-mono text-[11px] uppercase leading-5 text-[var(--danger)]">
                             Overdue
                           </span>
                         ) : null}
                         {task.assigneeIds?.length > 0 && (
-                          <span className="rounded-full bg-[var(--surface-strong)] px-2 py-0.5 text-[10px] font-semibold">
+                          <span className="bg-[var(--surface-strong)] px-2 py-0.5 text-[10px] font-semibold">
                             {task.assigneeIds.length} Assignee{task.assigneeIds.length > 1 ? "s" : ""}
                           </span>
                         )}

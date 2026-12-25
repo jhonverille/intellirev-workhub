@@ -14,15 +14,15 @@ export function SectionHeader({
   action,
 }: SectionHeaderProps) {
   return (
-    <div className="flex flex-col gap-5 border-b border-[color-mix(in_srgb,var(--line)_78%,transparent)] pb-5 sm:flex-row sm:items-end sm:justify-between">
+    <div className="flex flex-col gap-5 border-b border-[var(--line)] pb-8 sm:flex-row sm:items-end sm:justify-between">
       <div className="space-y-3">
         {eyebrow ? (
-          <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[var(--accent)]">
+          <p className="eyebrow">
             {eyebrow}
           </p>
         ) : null}
         <div className="space-y-2">
-          <h1 className="text-[2rem] font-semibold tracking-[-0.03em] text-[var(--foreground)] sm:text-[2.5rem]">
+          <h1 className="text-5xl text-[var(--foreground)] sm:text-7xl">
             {title}
           </h1>
           {description ? (

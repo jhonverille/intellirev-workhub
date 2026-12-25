@@ -160,7 +160,7 @@ export default function QuickLinksPage() {
                   <div className="space-y-3">
                     <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-semibold text-[var(--foreground)]">
+                      <h2 className="text-2xl text-[var(--foreground)]">
                         {link.title}
                       </h2>
                       <Badge tone="accent">{link.category}</Badge>

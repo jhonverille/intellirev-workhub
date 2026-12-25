@@ -54,7 +54,7 @@ export function TopProgressBar() {
             width: { duration: 1.2, times: [0, 0.2, 0.4, 1], ease: "easeOut" },
             opacity: { duration: 0.2 }
           }}
-          className="fixed left-0 top-0 z-[100] h-[3px] origin-left bg-gradient-to-r from-[var(--accent)] to-[color-mix(in_srgb,var(--accent)_60%,white)] shadow-[0_2px_12px_rgba(var(--accent-rgb),0.3)]"
+          className="fixed left-0 top-0 z-[100] h-[3px] origin-left bg-[var(--accent)]"
         />
       )}
     </AnimatePresence>

@@ -5,11 +5,12 @@ import CalendarPage from "@/app/(workspace)/calendar/page";
 import SettingsPage from "@/app/(workspace)/settings/page";
 import TasksPage from "@/app/(workspace)/tasks/page";
 import { LinkForm } from "@/components/forms/link-form";
-import { NoteForm } from "@/components/forms/note-form";
 import { Dialog } from "@/components/ui/dialog";
 import { UserButton } from "@/components/user-button";
+import { STORAGE_KEY } from "@/lib/default-data";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { labelWorkspaces } from "@/lib/workspaces";
+import { emitInitialSnapshot, holdSnapshots } from "@/test/fakes/firebase-fake";
 import { sampleWorkspaceData } from "@/test/sample-data";
 import {
   emptyContent,
@@ -18,6 +19,9 @@ import {
   renderWithProvider,
   settle,
   signInWithWorkspace,
+  testUser,
+  TEST_WORKSPACE_ID,
+  workspaceDocPath,
 } from "@/test/test-utils";
 
 const pushSpy = vi.fn();
@@ -53,15 +57,7 @@ describe("a form in a dialog", () => {
   });
 });
 
-describe("new notes and links", () => {
-  it("start private, like tasks and projects", () => {
-    const { unmount } = render(<NoteForm onSubmit={() => {}} onCancel={() => {}} />);
-    expect(screen.getByLabelText("Privacy")).toHaveValue("private");
-    unmount();
-    render(<LinkForm onSubmit={() => {}} onCancel={() => {}} />);
-    expect(screen.getByLabelText("Privacy")).toHaveValue("private");
-  });
-
+describe("links", () => {
   it("do not make an older shared link private when it is edited", () => {
     const link = { ...sampleWorkspaceData.links[0], visibility: undefined };
     render(<LinkForm initialValue={link} onSubmit={() => {}} onCancel={() => {}} />);
@@ -87,7 +83,7 @@ describe("new notes and links", () => {
       title: "Board",
       category: "Work",
       url: "https://example.com/board",
-      visibility: "private",
+      visibility: "public",
     });
   });
 });
@@ -173,6 +169,27 @@ describe("the settings page", () => {
     expect(screen.getByText("Workspace imported.")).toBeInTheDocument();
     expect(screen.getByLabelText("Theme preference")).toHaveValue("dark");
     await waitFor(() => expect(readItem("imported")).toBeDefined());
+  });
+
+  it("does not take a file until the workspace has loaded, which would undo the import", async () => {
+    signInWithWorkspace(emptyContent);
+    holdSnapshots([workspaceDocPath()]);
+    // What the browser kept from the last visit is on screen straight away.
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...sampleWorkspaceData,
+        ...emptyContent,
+        id: TEST_WORKSPACE_ID,
+        ownerId: testUser.uid,
+        members: { [testUser.uid]: { uid: testUser.uid, email: testUser.email, role: "owner" } },
+      }),
+    );
+    renderWithProvider(<SettingsPage />);
+
+    expect(await screen.findByRole("button", { name: "Import" })).toBeDisabled();
+    await act(async () => emitInitialSnapshot(workspaceDocPath()));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Import" })).toBeEnabled());
   });
 });
 

@@ -14,7 +14,7 @@ export function Toggle({ checked, onChange, label, description }: ToggleProps) {
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="flex w-full cursor-pointer items-start justify-between gap-4 rounded-3xl border border-[var(--line)] bg-[var(--surface)] p-4 text-left shadow-sm transition hover:border-[color-mix(in_srgb,var(--accent)_20%,var(--line))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      className="flex w-full cursor-pointer items-start justify-between gap-4 border border-[var(--line)] bg-[var(--surface)] p-4 text-left transition hover:border-[color-mix(in_srgb,var(--accent)_20%,var(--line))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
     >
       <span className="space-y-1">
         <span className="block text-sm font-semibold text-[var(--foreground)]">
@@ -26,13 +26,13 @@ export function Toggle({ checked, onChange, label, description }: ToggleProps) {
       </span>
       <span
         className={cn(
-          "relative mt-0.5 flex h-7 w-12 items-center rounded-full p-1 transition",
-            checked ? "bg-[var(--accent)]" : "bg-[var(--surface-strong)]",
+          "relative mt-0.5 flex h-7 w-12 items-center p-1 transition",
+            checked ? "bg-[var(--accent)]" : "bg-[var(--line-strong)]",
         )}
       >
         <span
           className={cn(
-            "h-5 w-5 rounded-full bg-white shadow-sm transition",
+            "h-5 w-5 bg-[var(--background)] transition",
             checked ? "translate-x-5" : "translate-x-0",
           )}
         />
