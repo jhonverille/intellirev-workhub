@@ -41,7 +41,7 @@ export function ProjectForm({
   const [assigneeIds, setAssigneeIds] = useState<string[]>(initialValue?.assigneeIds ?? []);
   const [visibility, setVisibility] = useState<"public" | "private">(
     // Older items have no setting, which means everyone can see them.
-    initialValue ? (initialValue.visibility ?? "public") : "private",
+    initialValue?.visibility ?? "public",
   );
   const [error, setError] = useState("");
 

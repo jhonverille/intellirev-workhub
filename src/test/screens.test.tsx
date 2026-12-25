@@ -5,7 +5,6 @@ import CalendarPage from "@/app/(workspace)/calendar/page";
 import SettingsPage from "@/app/(workspace)/settings/page";
 import TasksPage from "@/app/(workspace)/tasks/page";
 import { LinkForm } from "@/components/forms/link-form";
-import { NoteForm } from "@/components/forms/note-form";
 import { Dialog } from "@/components/ui/dialog";
 import { UserButton } from "@/components/user-button";
 import { useWorkHub } from "@/lib/work-hub-store";
@@ -53,15 +52,7 @@ describe("a form in a dialog", () => {
   });
 });
 
-describe("new notes and links", () => {
-  it("start private, like tasks and projects", () => {
-    const { unmount } = render(<NoteForm onSubmit={() => {}} onCancel={() => {}} />);
-    expect(screen.getByLabelText("Privacy")).toHaveValue("private");
-    unmount();
-    render(<LinkForm onSubmit={() => {}} onCancel={() => {}} />);
-    expect(screen.getByLabelText("Privacy")).toHaveValue("private");
-  });
-
+describe("links", () => {
   it("do not make an older shared link private when it is edited", () => {
     const link = { ...sampleWorkspaceData.links[0], visibility: undefined };
     render(<LinkForm initialValue={link} onSubmit={() => {}} onCancel={() => {}} />);
@@ -87,7 +78,7 @@ describe("new notes and links", () => {
       title: "Board",
       category: "Work",
       url: "https://example.com/board",
-      visibility: "private",
+      visibility: "public",
     });
   });
 });

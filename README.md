@@ -83,6 +83,9 @@ Workspaces written by older builds kept all content in arrays on the workspace
 document. They are read as-is until the owner next opens them, at which point the
 content is copied into item documents and `schemaVersion` is set to 2.
 
+New items start as shared with the workspace, except tasks added to a private
+project, which are private too.
+
 An item can be edited and deleted by its owner, and by the workspace owner if it is
 not private. People assigned to it can change its status and comment.
 

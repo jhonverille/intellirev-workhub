@@ -27,7 +27,8 @@ export function LinkForm({ initialValue, onSubmit, onCancel }: LinkFormProps) {
   const [category, setCategory] = useState(initialValue?.category ?? "");
   // Links saved before they had this choice are shared with everyone.
   const [visibility, setVisibility] = useState<"public" | "private">(
-    initialValue ? (initialValue.visibility ?? "public") : "private",
+    // Older items have no setting, which means everyone can see them.
+    initialValue?.visibility ?? "public",
   );
   const [errors, setErrors] = useState<{
     title?: string;
