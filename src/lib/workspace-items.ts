@@ -146,7 +146,12 @@ function collectItems(
   return result;
 }
 
-type Collections = Pick<WorkspaceData, "tasks" | "projects" | "notes" | "links" | "trash">;
+/** Every item, wherever it is stored. */
+export function toAllItems(data: Collections): Map<string, StoredItem> {
+  return collectItems(data, () => true);
+}
+
+export type Collections = Pick<WorkspaceData, "tasks" | "projects" | "notes" | "links" | "trash">;
 
 function emptyCollections(): Collections {
   return {
@@ -366,6 +371,112 @@ export function sameItem(left: StoredItem, right: StoredItem): boolean {
   }
 
   return true;
+}
+
+/** Fields that only make sense together, so they are never taken from two versions. */
+const FIELD_GROUPS = [
+  ["status", "completed"],
+  ["visibility", "ownerId", "assigneeIds"],
+];
+
+/**
+ * Combines a change made here with what others have stored since. `base` is the
+ * version the change started from. Each side keeps what it changed; where both
+ * changed the same thing the newer edit counts, except that private stays
+ * private. `overruled` says that something changed here was given up.
+ */
+export function rebaseItem(
+  base: StoredItem | null,
+  mine: StoredItem,
+  theirs: StoredItem,
+): { item: StoredItem; overruled: boolean } {
+  const isNewer = String(mine.updatedAt ?? "") >= String(theirs.updatedAt ?? "");
+  if (!base) {
+    const [item, other] = isNewer ? [mine, theirs] : [theirs, mine];
+    return { item: withStoredUpdates(item, other), overruled: !isNewer };
+  }
+
+  const item: StoredItem = { ...theirs };
+  let overruled = false;
+  let keptMine = updatesOf(mine).length > updatesOf(base).length;
+  const single = new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(theirs)]);
+  for (const key of ["updates", "updatedAt", ...FIELD_GROUPS.flat()]) single.delete(key);
+
+  for (const group of [...FIELD_GROUPS, ...[...single].map((key) => [key])]) {
+    const isSame = (left: StoredItem, right: StoredItem) =>
+      group.every((key) => stableValue(left[key]) === stableValue(right[key]));
+    if (isSame(mine, base) || isSame(mine, theirs)) continue;
+
+    if (!isSame(theirs, base)) {
+      const isMineKept =
+        group.includes("visibility") && mine.visibility !== theirs.visibility
+          ? mine.visibility === "private"
+          : isNewer;
+      if (!isMineKept) {
+        overruled = true;
+        continue;
+      }
+    }
+    keptMine = true;
+    for (const key of group) item[key] = mine[key];
+  }
+
+  if (keptMine && isNewer) item.updatedAt = mine.updatedAt;
+  return { item: withStoredUpdates({ ...item, updates: mine.updates ?? theirs.updates }, theirs), overruled };
+}
+
+export type RebaseOptions = {
+  /** Items changed here that storage does not hold yet. */
+  ids: Iterable<string>;
+  /** Per item, the stored version that `local` was last brought up to date with. */
+  basis: Map<string, StoredItem | null>;
+  stored: Map<string, StoredItem>;
+  /**
+   * Whether an item missing from `stored` is really gone. While a save is on its
+   * way, or before everything has loaded, it can be between two places.
+   */
+  isGone: (id: string) => boolean;
+};
+
+export type Rebased = {
+  local: Collections;
+  /** Gone from storage since the change was started. The change went with it. */
+  gone: StoredItem[];
+  /** Items where somebody else's newer change was kept instead. */
+  overruled: StoredItem[];
+  /** Missing, but perhaps only for now: `basis` still holds for these. */
+  waiting: string[];
+};
+
+/** Brings the changed items in `local` up to date with `stored`. */
+export function rebaseItems(local: Collections, options: RebaseOptions): Rebased {
+  const { basis, stored, isGone } = options;
+  const items = toAllItems(local);
+  const result: Omit<Rebased, "local"> = { gone: [], overruled: [], waiting: [] };
+
+  for (const id of options.ids) {
+    const base = basis.get(id) ?? null;
+    const mine = items.get(id);
+    const theirs = stored.get(id);
+
+    if (!mine) {
+      // Deleted for good here, but taken out of the trash by someone since.
+      if (base?.deleted && theirs && !theirs.deleted) items.set(id, theirs);
+    } else if (theirs) {
+      const { item, overruled } = rebaseItem(base, mine, theirs);
+      items.set(id, item);
+      if (overruled) result.overruled.push(item);
+    } else if (base) {
+      if (isGone(id)) {
+        items.delete(id);
+        result.gone.push(mine);
+      } else {
+        result.waiting.push(id);
+      }
+    }
+  }
+
+  return { ...result, local: fromStoredItems(items.values()) };
 }
 
 function stableValue(value: unknown): string {

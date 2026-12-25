@@ -41,7 +41,7 @@ type SidebarProps = {
 
 export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
   const pathname = usePathname();
-  const { data, user, workspaces, currentWorkspaceId } = useWorkHub();
+  const { data, user, workspaces, currentWorkspaceId, isOnline } = useWorkHub();
   const pendingCount = requestsToAnswer(data.assignmentRequests || [], user?.uid).length;
 
   return (
@@ -68,6 +68,7 @@ export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
           <Select
             className="mt-2 font-sans normal-case"
             value={currentWorkspaceId ?? ""}
+            disabled={!isOnline}
             onChange={(event) => {
               void switchWorkspace(user.uid, event.target.value);
               onNavigate?.();

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { formatAuthError } from "@/lib/auth-errors";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
@@ -19,8 +20,9 @@ import {
 } from "lucide-react";
 
 export function UserButton() {
-  const { user, signIn, signOut, isSyncing, isOnline, saveError, authError, clearAuthError, isAuthenticating } = useWorkHub();
+  const { user, signIn, signOut, hasUnsavedChanges, isSyncing, isOnline, saveError, authError, clearAuthError, isAuthenticating } = useWorkHub();
   const [isOpen, setIsOpen] = useState(false);
+  const [isConfirmingSignOut, setIsConfirmingSignOut] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -176,8 +178,8 @@ export function UserButton() {
             <div className="p-2">
               {!isOnline && (
                 <p className="px-3 py-2 text-xs leading-5 text-muted-foreground">
-                  You are offline. Keep this page open and your changes will be saved when you
-                  reconnect.
+                  You are offline. Your changes are kept in this browser and will be saved when you
+                  reconnect. Stay signed in until then.
                 </p>
               )}
               <Link 
@@ -192,7 +194,8 @@ export function UserButton() {
               <button
                 onClick={() => {
                   setIsOpen(false);
-                  signOut();
+                  if (hasUnsavedChanges()) setIsConfirmingSignOut(true);
+                  else signOut();
                 }}
                 className="w-full flex items-center gap-3 px-3 py-2 hover:bg-destructive/10 text-destructive transition-all text-left mt-1 cursor-pointer active:scale-[0.98]"
               >
@@ -203,6 +206,19 @@ export function UserButton() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ConfirmDialog
+        open={isConfirmingSignOut}
+        title="Sign out without saving?"
+        description="Some of your changes have not been saved to your account yet."
+        body="Signing out now deletes them from this browser. To keep them, stay signed in until you are connected and the status says Saved."
+        confirmLabel="Sign out anyway"
+        onCancel={() => setIsConfirmingSignOut(false)}
+        onConfirm={() => {
+          setIsConfirmingSignOut(false);
+          void signOut();
+        }}
+      />
     </div>
   );
 }

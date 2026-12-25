@@ -16,6 +16,7 @@ export type FakeSnapshot = {
   exists: () => boolean;
   data: () => DocData | undefined;
   id: string;
+  metadata: { fromCache: boolean };
 };
 
 export type FakeRef = { __ref: true; path: string; filters?: FakeFilter[] };
@@ -26,6 +27,7 @@ export type FakeQuerySnapshot = {
   docs: Array<{ id: string; data: () => DocData; exists: () => boolean }>;
   size: number;
   empty: boolean;
+  metadata: { fromCache: boolean };
   forEach: (fn: (doc: { id: string; data: () => DocData }) => void) => void;
 };
 
@@ -47,6 +49,11 @@ const writeCounts = new Map<string, number>();
 const pendingInitial = new Map<string, Set<SnapshotListener>>();
 let autoIdCounter = 0;
 let isLoadingFromCache = false;
+// Without a connection: what this browser last saw, and its writes since. Others
+// go on writing to `docs`.
+let offline: { seen: Map<string, DocData>; queue: Array<() => void> } | null = null;
+
+const visibleDocs = () => offline?.seen ?? docs;
 
 // --- test control surface ---------------------------------------------------
 
@@ -63,6 +70,7 @@ export function resetFirestore() {
   writeCounts.clear();
   autoIdCounter = 0;
   isLoadingFromCache = false;
+  offline = null;
 }
 
 export function seedDoc(path: string, data: DocData) {
@@ -94,6 +102,30 @@ export function listDocs(collectionPath: string) {
   }
   return result;
 }
+
+const setOnLine = (isOnLine: boolean) =>
+  Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => isOnLine });
+
+/** Before rendering: the page is opened without a connection, and without Firestore data. */
+export function startOffline() {
+  setOnLine(false);
+  offline = { seen: new Map(), queue: [] };
+}
+
+export function loseConnection() {
+  setOnLine(false);
+  window.dispatchEvent(new Event("offline"));
+}
+
+export function restoreConnection() {
+  setOnLine(true);
+  window.dispatchEvent(new Event("online"));
+}
+
+const notifyAll = () => {
+  for (const path of listeners.keys()) notify(path, true);
+  for (const set of collectionListeners.values()) set.forEach((listener) => listener());
+};
 
 export function getWriteCount(path: string) {
   return writeCounts.get(path) ?? 0;
@@ -159,10 +191,11 @@ export function removeQuietly(path: string) {
 // --- firestore doubles -----------------------------------------------------
 
 function snapshotFor(path: string): FakeSnapshot {
-  const data = docs.get(path);
+  const data = visibleDocs().get(path);
   return {
     exists: () => data !== undefined,
     data: () => data,
+    metadata: { fromCache: offline !== null },
     id: path.split("/").pop() ?? path,
   };
 }
@@ -215,7 +248,7 @@ function matches(data: DocData, filters: FakeFilter[]) {
 
 function querySnapshotFor(path: string, filters: FakeFilter[] = []): FakeQuerySnapshot {
   const prefix = `${path}/`;
-  const docs = [...docs_entries()]
+  const docs = [...visibleDocs()]
     .filter(([docPath]) => docPath.startsWith(prefix) && !docPath.slice(prefix.length).includes("/"))
     .filter(([, data]) => matches(data, filters))
     .map(([docPath, data]) => ({
@@ -228,15 +261,14 @@ function querySnapshotFor(path: string, filters: FakeFilter[] = []): FakeQuerySn
     docs,
     size: docs.length,
     empty: docs.length === 0,
+    metadata: { fromCache: offline !== null },
     forEach: (fn) => docs.forEach(fn),
   };
 }
 
-function docs_entries() {
-  return docs.entries();
-}
-
-function notify(path: string) {
+function notify(path: string, isFromHere = false) {
+  // Without a connection only this browser's own writes are heard of.
+  if (offline && !isFromHere) return;
   listeners.get(path)?.forEach((listener) => listener(snapshotFor(path)));
 
   // A document write is also a change to the collection holding it.
@@ -327,6 +359,25 @@ type FakeWrite = { path: string; next: () => DocData | undefined };
 
 /** All or nothing, like a batch: nothing is stored if any write is refused. */
 function commitWrites(writes: FakeWrite[]): Promise<void> {
+  if (offline) {
+    const { seen, queue } = offline;
+    // Shown at once, and sent as it is when the connection is back.
+    for (const { path, next } of writes) {
+      const data = next();
+      if (data === undefined) seen.delete(path);
+      else seen.set(path, data);
+    }
+    writes.forEach(({ path }) => notify(path, true));
+    return new Promise((resolve, reject) => {
+      queue.push(() => {
+        try {
+          resolve(commitWrites(writes));
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+  }
   writes.forEach(({ path }) => assertAllowed(path));
   const results = writes.map(({ path, next }) => ({ path, data: next() }));
   for (const { path, data } of results) {
@@ -342,13 +393,13 @@ function commitWrites(writes: FakeWrite[]): Promise<void> {
 
 const setWrite = (ref: FakeRef, data: DocData, options?: { merge?: boolean }): FakeWrite => ({
   path: ref.path,
-  next: () => (options?.merge ? mergeDeep(docs.get(ref.path) ?? {}, data) : (checked(data) as DocData)),
+  next: () => (options?.merge ? mergeDeep(visibleDocs().get(ref.path) ?? {}, data) : (checked(data) as DocData)),
 });
 
 const updateWrite = (ref: FakeRef, patch: DocData): FakeWrite => ({
   path: ref.path,
   next: () => {
-    const current = docs.get(ref.path);
+    const current = visibleDocs().get(ref.path);
     if (!current) throw new Error(`No document to update: ${ref.path}`);
     return applyPatch(current, patch);
   },
@@ -371,7 +422,26 @@ export function createFirestoreMock() {
       path: segments.join("/"),
     }),
 
-    getDoc: async (ref: FakeRef) => snapshotFor(ref.path),
+    getDoc: async (ref: FakeRef) => {
+      if (offline) {
+        throw Object.assign(new Error("Failed to get document because the client is offline."), {
+          code: "unavailable",
+        });
+      }
+      return snapshotFor(ref.path);
+    },
+
+    disableNetwork: async () => {
+      offline ??= { seen: new Map(docs), queue: [] };
+      notifyAll();
+    },
+    enableNetwork: async () => {
+      const queue = offline?.queue;
+      offline = null;
+      if (!queue) return;
+      queue.forEach((send) => send());
+      notifyAll();
+    },
 
     getDocs: async (ref: FakeRef) => querySnapshotFor(ref.path, ref.filters),
 
@@ -399,6 +469,7 @@ export function createFirestoreMock() {
         delete: (ref: FakeRef) => void;
       }) => Promise<unknown>,
     ) => {
+      if (offline) throw Object.assign(new Error("The client is offline."), { code: "unavailable" });
       const writes: FakeWrite[] = [];
       await run({
         get: async (ref) => snapshotFor(ref.path),
@@ -421,6 +492,7 @@ export function createFirestoreMock() {
 
     addDoc: async (ref: FakeRef, data: DocData) => {
       const path = `${ref.path}/auto-${++autoIdCounter}`;
+      if (offline) return new Promise(() => {});
       docs.set(path, checked(data) as DocData);
       notify(path);
       return { __ref: true, path } as FakeRef;
@@ -432,19 +504,29 @@ export function createFirestoreMock() {
 
     // The store also passes an error callback; these fakes never error, so it is
     // accepted positionally and ignored.
-    onSnapshot: (ref: FakeRef, next: SnapshotListener) => {
+    onSnapshot: (
+      ref: FakeRef,
+      optionsOrNext: SnapshotListener | { includeMetadataChanges?: boolean },
+      nextAfterOptions?: SnapshotListener,
+    ) => {
+      const next =
+        typeof optionsOrNext === "function" ? optionsOrNext : (nextAfterOptions as SnapshotListener);
+      const withMetadata = typeof optionsOrNext === "object" && optionsOrNext.includeMetadataChanges;
       if (isCollectionPath(ref.path)) {
         const deliver = next as unknown as (snapshot: FakeQuerySnapshot) => void;
         // Like the real SDK, say nothing when a change leaves this query's
         // results as they were.
         let delivered: Map<string, DocData> | null = null;
+        let wasFromCache: boolean | null = null;
         const collectionNext = () => {
           const snapshot = querySnapshotFor(ref.path, ref.filters);
           const results = new Map(snapshot.docs.map((doc) => [doc.id, doc.data()]));
           const isSame =
             delivered?.size === results.size &&
             [...results].every(([id, data]) => delivered?.get(id) === data);
-          if (isSame) return;
+          const { fromCache } = snapshot.metadata;
+          if (isSame && (!withMetadata || fromCache === wasFromCache)) return;
+          wasFromCache = fromCache;
           delivered = results;
           deliver(snapshot);
         };

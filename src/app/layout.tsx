@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Bebas_Neue, Hanken_Grotesk, IBM_Plex_Mono } from "next/font/google";
+import { OfflineSupport } from "@/components/offline-support";
 import { WorkHubProvider } from "@/lib/work-hub-store";
 import "./globals.css";
 
@@ -39,6 +40,7 @@ export default function RootLayout({
       <body
         className={`${hankenGrotesk.variable} ${bebasNeue.variable} ${plexMono.variable} antialiased`}
       >
+        <OfflineSupport />
         <WorkHubProvider>{children}</WorkHubProvider>
       </body>
     </html>
