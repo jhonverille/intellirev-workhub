@@ -1,7 +1,7 @@
 import type { WorkspaceData } from "@/lib/types";
 
 export const STORAGE_KEY = "work-hub-data-v1";
-/** Ids of items sent to the server but not confirmed when the page last ran. */
+/** Changes the server had not confirmed when the page last ran. */
 export const UNSAVED_KEY = "work-hub-unsaved-v1";
 
 export const emptyWorkspaceData: WorkspaceData = {

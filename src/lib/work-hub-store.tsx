@@ -60,17 +60,20 @@ import {
   planItemWrites,
   PRIVATE_ITEMS_COLLECTION,
   readPrivateItems,
+  rebaseItems,
   REQUESTS_COLLECTION,
   resolveSharing,
   sameItem,
+  toAllItems,
   toOwnItems,
   toStoredItems,
-  withStoredUpdates,
+  type Collections,
   type ItemCollection,
   type ItemWrite,
   type RemoteItems,
   type StoredItem,
 } from "@/lib/workspace-items";
+import { readUnsaved, writeUnsaved, type UnsavedChange } from "@/lib/unsaved-changes";
 import { auth, db, googleProvider } from "./firebase";
 import { usePathname } from "next/navigation";
 import {
@@ -88,7 +91,9 @@ import {
   collection,
   deleteDoc,
   deleteField,
+  disableNetwork,
   doc,
+  enableNetwork,
   getDoc,
   onSnapshot,
   query,
@@ -100,6 +105,7 @@ import {
   type DocumentReference,
   type FirestoreError,
   type Query,
+  type SnapshotMetadata,
   type WriteBatch,
 } from "firebase/firestore";
 
@@ -149,9 +155,14 @@ type WorkspaceContextValue = {
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   isSyncing: boolean;
+  /** Asked when needed: signing out would lose them. */
+  hasUnsavedChanges: () => boolean;
   isOnline: boolean;
   saveError: string | null;
   clearSaveError: () => void;
+  /** Says when someone else's newer change replaced one made here. */
+  syncNotice: string | null;
+  clearSyncNotice: () => void;
   isAuthenticating: boolean;
   authError: string | null;
   clearAuthError: () => void;
@@ -512,16 +523,6 @@ function sanitizeForFirestore<T>(value: T): T {
   return value;
 }
 
-/** Everything in a workspace, including what is in the trash. */
-function everyItem(data: WorkspaceData): AnyItem[] {
-  return [data, data.trash].flatMap((collections) => [
-    ...collections.tasks,
-    ...collections.projects,
-    ...collections.notes,
-    ...collections.links,
-  ]);
-}
-
 /** What this member's private document holds, with the settings as a hash. */
 type PrivateContent = { items: Map<string, StoredItem>; settings: string };
 
@@ -568,18 +569,66 @@ function dropOlderCopy(sharedRef: DocumentReference, privateRef: DocumentReferen
   }).catch((error) => console.warn("[WorkHub] Older copy not removed:", error));
 }
 
-/**
- * Ids sent to the server but not confirmed yet, kept in the browser so that work
- * done offline survives closing the page. Without this list there is no telling
- * an unsent change from a copy that is merely out of date.
- */
-function readUnsavedIds(syncKey: string): string[] {
+/** A change the server has not confirmed, and how many saves of it are on their way. */
+type TrackedChange = UnsavedChange & { saves: number };
+
+function storeUnsaved(syncKey: string, changes: Map<string, TrackedChange | null> | null) {
   try {
-    const stored = JSON.parse(window.localStorage.getItem(UNSAVED_KEY) ?? "null");
-    return stored?.syncKey === syncKey && Array.isArray(stored.ids) ? stored.ids : [];
+    writeUnsaved(
+      syncKey,
+      changes &&
+        new Map([...changes].map(([id, change]) => [id, change && { base: change.base, mine: change.mine }])),
+    );
   } catch {
-    return [];
+    // The browser has no room. They are still saved while the page stays open.
   }
+}
+
+const isSame = (left: StoredItem | null, right: StoredItem | null) =>
+  left && right ? sameItem(left, right) : left === right;
+
+/** The stored version of each item. One that is changing place is briefly in two. */
+function newestCopies(remote: RemoteItems, own: Map<string, StoredItem>): Map<string, StoredItem> {
+  return toAllItems(
+    combineCollections(
+      fromStoredItems(allRemoteItems(remote).values()),
+      fromStoredItems(own.values()),
+      emptyWorkspaceData,
+    ),
+  );
+}
+
+/** `data` with the unconfirmed changes in it. */
+function withUnsaved(data: WorkspaceData, changes: Map<string, UnsavedChange>): WorkspaceData {
+  if (changes.size === 0) return data;
+  const items = toAllItems(data);
+  for (const [id, { mine }] of changes) {
+    if (mine) items.set(id, mine);
+    else items.delete(id);
+  }
+  return { ...data, ...fromStoredItems(items.values()) };
+}
+
+/** The workspace this browser last had open, if this member was in it. */
+function lastWorkspaceId(userId: string): string | null {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
+    return stored?.members?.[userId] ? (stored.id ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Tells the member which of their changes were given up for someone else's. */
+function describeLostChanges(gone: StoredItem[], overruled: StoredItem[]): string | null {
+  const names = (items: StoredItem[]) => items.map((item) => `"${item.title ?? item.name}"`).join(", ");
+  const messages = [
+    overruled.length > 0 &&
+      `Someone else made a newer change to ${names(overruled)}, so part of yours was not kept. Please check it.`,
+    gone.length > 0 &&
+      `${names(gone)} was deleted or made private by someone else, so your change to it was not kept.`,
+  ].filter(Boolean);
+  return messages.length > 0 ? messages.join(" ") : null;
 }
 
 function describeSaveError(error: unknown) {
@@ -643,7 +692,11 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
   const [isConnecting, setIsConnecting] = useState(false);
   const [pendingSaves, setPendingSaves] = useState(0);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
+  // Whether the snapshots are what the server holds now, rather than what it held
+  // when the connection was lost. Saving in between could undo newer changes.
+  const [isUpToDate, setIsUpToDate] = useState(false);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [remoteDataHash, setRemoteDataHash] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -681,7 +734,12 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const update = () => setIsOnline(navigator.onLine);
+    const update = () => {
+      setIsOnline(navigator.onLine);
+      if (!navigator.onLine) setIsUpToDate(false);
+      // Firestore can take a while to notice either change by itself.
+      void (navigator.onLine ? enableNetwork(db) : disableNetwork(db));
+    };
     update();
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
@@ -792,8 +850,16 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           }, { merge: true });
         }
       } catch (err: unknown) {
-        console.error("[WorkHub] User doc check/create error:", err);
-        if (isMounted) {
+        if (!isMounted) return;
+        // Most likely there is no connection. Carry on with what the browser has;
+        // the listener below takes over once there is one.
+        const lastId = lastWorkspaceId(firebaseUser.uid);
+        if (lastId) {
+          setWorkspaceIds([lastId]);
+          setCurrentWorkspaceId(lastId);
+          setInitialized(true);
+        } else {
+          console.error("[WorkHub] User doc check/create error:", err);
           setWorkspaceLoadError(
             err instanceof Error ? err.message : "Failed to connect to user profile.",
           );
@@ -860,24 +926,97 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
   // Ids written to storage but not yet seen echoed back. The local copy of
   // these wins during a merge; everything else defers to storage.
   const pendingItemIdsRef = useRef<Set<string>>(new Set());
+  // Per item, the stored version that local state was last merged with.
+  const basisRef = useRef<Map<string, StoredItem | null>>(new Map());
   // Applies the latest snapshots to local state again.
   const refreshRef = useRef<() => void>(() => {});
-  const syncStartedAtRef = useRef("");
-  // How many unconfirmed saves each item has; mirrored to UNSAVED_KEY.
-  const unsavedRef = useRef<Map<string, number>>(new Map());
-  const countUnsaved = useCallback((syncKey: string, id: string, change: 1 | -1) => {
-    const count = (unsavedRef.current.get(id) ?? 0) + change;
-    if (count > 0) unsavedRef.current.set(id, count);
-    else unsavedRef.current.delete(id);
-    try {
-      window.localStorage.setItem(
-        UNSAVED_KEY,
-        JSON.stringify({ syncKey, ids: [...unsavedRef.current.keys()] }),
+  // This workspace's items as the browser had them when loading started. Null if
+  // its copy was of another workspace.
+  const cachedItemsRef = useRef<Map<string, StoredItem> | null>(null);
+  const unsavedRef = useRef<Map<string, TrackedChange>>(new Map());
+  // Answered saves the browser's list has yet to hear about. An import has
+  // hundreds, and each update rewrites the list.
+  const settledRef = useRef<{ changes: Map<string, TrackedChange>; ids: Set<string> } | null>(null);
+
+  /** Records changes, or forgets them for null, here and in the browser. */
+  const recordUnsaved = useCallback(
+    (syncKey: string, changes: Map<string, TrackedChange | null>) => {
+      for (const [id, change] of changes) {
+        if (change) unsavedRef.current.set(id, change);
+        else unsavedRef.current.delete(id);
+      }
+      storeUnsaved(syncKey, changes);
+    },
+    [],
+  );
+
+  /** Follows a save of these items until the server confirms or refuses it. */
+  const trackItemSave = useCallback(
+    (syncKey: string, ids: string[], save: Promise<unknown>) => {
+      const changes = unsavedRef.current;
+      const sent = new Map(ids.map((id) => [id, changes.get(id)?.mine ?? null]));
+      for (const id of ids) {
+        const change = changes.get(id);
+        if (change) change.saves += 1;
+      }
+
+      const settle = (isConfirmed: boolean) => {
+        for (const [id, item] of sent) {
+          const change = changes.get(id);
+          if (!change) continue;
+          change.saves -= 1;
+          if (isConfirmed) change.base = item;
+          const isDone = change.saves === 0 && (!isConfirmed || isSame(change.mine, item));
+          if (isDone) changes.delete(id);
+        }
+
+        if (settledRef.current?.changes !== changes) {
+          const settled = { changes, ids: new Set<string>() };
+          settledRef.current = settled;
+          window.setTimeout(() => {
+            if (settledRef.current === settled) settledRef.current = null;
+            storeUnsaved(syncKey, new Map([...settled.ids].map((id) => [id, changes.get(id) ?? null])));
+          }, 200);
+        }
+        for (const id of ids) settledRef.current?.ids.add(id);
+      };
+
+      trackSave(
+        save.then(
+          () => settle(true),
+          (error) => {
+            settle(false);
+            throw error;
+          },
+        ),
+        () => {
+          // Refused: show what is really stored rather than what was wanted.
+          for (const id of ids) pendingItemIdsRef.current.delete(id);
+          refreshRef.current();
+        },
       );
-    } catch {
-      // Storage is full or blocked: the save itself is unaffected.
-    }
-  }, []);
+    },
+    [trackSave],
+  );
+
+  /** Before loading finishes, changes are told apart by the copy it started with. */
+  const recordEarlyChanges = useCallback(
+    (syncKey: string, data: WorkspaceData) => {
+      const cached = cachedItemsRef.current;
+      if (!cached) return;
+      const items = toAllItems(data);
+      const updates = new Map<string, TrackedChange | null>();
+      for (const id of new Set([...cached.keys(), ...items.keys(), ...unsavedRef.current.keys()])) {
+        const mine = items.get(id) ?? null;
+        const change = unsavedRef.current.get(id);
+        const before = change ? change.mine : (cached.get(id) ?? null);
+        if (isSame(mine, before)) continue;
+        updates.set(id, change ? { ...change, mine } : { base: before, mine, saves: 0 });
+      }
+      recordUnsaved(syncKey, updates);
+    },
+    [recordUnsaved],
+  );
   const pendingRequestIdsRef = useRef<Set<string>>(new Set());
   // The settings this device last saved or loaded, as a hash.
   const savedSettingsRef = useRef<string | null>(null);
@@ -900,15 +1039,14 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     }
 
     const syncKey = `${currentWorkspaceId}_${user.uid}`;
-    const syncStartedAt = new Date().toISOString();
-    syncStartedAtRef.current = syncStartedAt;
     // Left over from the previous workspace, these would carry its items into
     // this one.
     pendingItemIdsRef.current = new Set();
     pendingRequestIdsRef.current = new Set();
     savedSettingsRef.current = null;
     tidiedRef.current = new Set();
-    unsavedRef.current = new Map();
+    basisRef.current = new Map();
+    setIsUpToDate(false);
     setRemoteItems(null);
     setRemotePrivate(null);
     setWorkspaceLoadError(null);
@@ -919,6 +1057,21 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       const cleared = { ...emptyWorkspaceData, settings: stateDataRef.current.settings };
       stateDataRef.current = cleared;
       dispatch({ type: "replace", payload: cleared });
+    }
+
+    const cached = stateDataRef.current.id === currentWorkspaceId ? stateDataRef.current : null;
+    itemsSchemaVersionRef.current = cached ? (cached.schemaVersion ?? 1) : null;
+    const unsaved = readUnsaved(syncKey, cached && toAllItems(cached));
+    unsavedRef.current = new Map([...unsaved].map(([id, change]) => [id, { ...change, saves: 0 }]));
+    cachedItemsRef.current = null;
+    if (cached) {
+      // Another tab may have replaced the browser's copy since they were made.
+      const current = withUnsaved(cached, unsaved);
+      cachedItemsRef.current = toAllItems(current);
+      if (current !== cached) {
+        stateDataRef.current = current;
+        dispatch({ type: "replace", payload: current });
+      }
     }
 
     const wsDocRef = doc(db, "workspaces", currentWorkspaceId);
@@ -992,24 +1145,20 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    // Per listener below: whether its last snapshot is what the server holds now,
+    // and whether it ever was.
+    const isCurrent = [false, false, false, false, false];
+    const hasLoaded = [false, false, false, false, false];
     /**
-     * Runs once, just before the first merge. Marks the ids whose cached copy is
-     * newer than storage: changes that were never confirmed last time, and edits
-     * made while loading. The merge keeps those and the persist effect writes
-     * them out. Every other difference means the cache is out of date, and saving
-     * it would undo what other people did in the meantime.
-     *
-     * Only for a cache belonging to this workspace, so that nothing from one is
-     * ever published into another.
+     * Notes where a snapshot came from, and says whether to use it. Without a
+     * connection Firestore answers from this browser, which before the first real
+     * answer means "empty": taking that for the workspace would clear the screen.
      */
-    const seedPendingFromCache = () => {
-      const cached = stateDataRef.current;
-      if (cached.id !== currentWorkspaceId) return;
-
-      for (const id of readUnsavedIds(syncKey)) pendingItemIdsRef.current.add(id);
-      for (const item of everyItem(cached)) {
-        if (item.updatedAt >= syncStartedAt) pendingItemIdsRef.current.add(item.id);
-      }
+    const arrived = (listener: number, { fromCache }: SnapshotMetadata) => {
+      isCurrent[listener] = !fromCache;
+      hasLoaded[listener] ||= !fromCache;
+      setIsUpToDate(isCurrent.every(Boolean));
+      return hasLoaded[listener];
     };
 
     /**
@@ -1017,13 +1166,13 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
      * authoritative for them again. An item can be moving between the shared
      * collections and the private document, so both have to match.
      */
-    const retirePending = () => {
-      if (pendingItemIdsRef.current.size === 0 || !storedItems || !lastPrivateData) return;
+    const retirePending = (local: Collections) => {
+      if (pendingItemIdsRef.current.size === 0 || !storedItems) return;
 
-      const wantedShared = toStoredItems(stateDataRef.current);
-      const wantedPrivate = toOwnItems(stateDataRef.current);
+      const wantedShared = toStoredItems(local);
+      const wantedPrivate = toOwnItems(local);
       const isSettled = (wanted: StoredItem | undefined, stored: StoredItem | undefined) =>
-        wanted ? Boolean(stored && sameItem(stored, withStoredUpdates(wanted, stored))) : !stored;
+        wanted ? Boolean(stored && sameItem(stored, wanted)) : !stored;
       for (const id of [...pendingItemIdsRef.current]) {
         if (
           isSettled(wantedShared.get(id), storedItems.get(id)) &&
@@ -1053,41 +1202,55 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       // it has not actually read yet.
       if (migrated && !storedItems) return;
 
-      if (migrated && !hydrationSeeded) {
-        hydrationSeeded = true;
-        seedPendingFromCache();
-        retirePending();
-      }
-
-      const priv = lastPrivateData;
-      const current = stateDataRef.current;
-
       const shared = migrated
         ? fromStoredItems((storedItems as Map<string, StoredItem>).values())
-        : {
-            tasks: base.tasks,
-            projects: base.projects,
-            notes: base.notes,
-            links: base.links,
-            trash: base.trash,
-          };
+        : base;
+      const stored = toAllItems(combineCollections(shared, lastPrivateData, emptyWorkspaceData));
 
-      const combined = combineCollections(
-        shared,
+      // Runs once: changes that were never confirmed last time, and those made
+      // while loading. Every other difference means that the browser's copy is
+      // out of date, and saving it would undo what others did in the meantime.
+      const isFirstMerge = !hydrationSeeded;
+      const unsaved = unsavedRef.current;
+      if (isFirstMerge) {
+        hydrationSeeded = true;
+        recordEarlyChanges(syncKey, stateDataRef.current);
+        for (const [id, change] of unsaved) {
+          pendingItemIdsRef.current.add(id);
+          // Not known for changes from an older version, which count in full.
+          basisRef.current.set(id, change.base === undefined ? (stored.get(id) ?? null) : change.base);
+        }
+      }
+
+      // The legacy layout stores all items at once, so only saves say when one of
+      // them has arrived.
+      const changedHere = migrated ? pendingItemIdsRef.current : new Set(unsaved.keys());
+      const isSettledState = isCurrent.every(Boolean);
+      const rebased = rebaseItems(
+        isFirstMerge ? withUnsaved(stateDataRef.current, unsaved) : stateDataRef.current,
         {
-          tasks: priv.tasks,
-          projects: priv.projects,
-          notes: priv.notes,
-          links: priv.links,
-          trash: priv.trash,
+          ids: changedHere,
+          basis: basisRef.current,
+          stored,
+          isGone: (id) => isSettledState && !unsaved.get(id)?.saves,
         },
-        current,
-        migrated
-          ? { localPriorityIds: pendingItemIdsRef.current }
-          : // Legacy mode has no per-item diff, so local items the snapshot has
-            // not caught up with have to be retained by hand.
-            { retainUnknownLocals: true },
       );
+      const current: WorkspaceData = { ...stateDataRef.current, ...rebased.local };
+      for (const { id } of rebased.gone) pendingItemIdsRef.current.delete(id);
+      const lostChanges = describeLostChanges(rebased.gone, rebased.overruled);
+      if (lostChanges) setSyncNotice(lostChanges);
+
+      const waiting = rebased.waiting.map((id) => [id, basisRef.current.get(id) ?? null] as const);
+      basisRef.current = new Map<string, StoredItem | null>([...stored, ...waiting]);
+      if (migrated) retirePending(current);
+
+      const priv = lastPrivateData;
+      const combined = combineCollections(shared, priv, current, {
+        localPriorityIds: changedHere,
+        // Legacy mode has no per-item diff, so local items the snapshot has not
+        // caught up with have to be retained by hand.
+        retainUnknownLocals: !migrated,
+      });
 
       // Migrated workspaces keep each request in its own document, so answering
       // one cannot disturb another. Legacy workspaces still carry the array on
@@ -1134,13 +1297,17 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       };
 
       const remoteHash = stableHash(mergedData);
-      const localHash = stableHash(current);
+      const localHash = stableHash(stateDataRef.current);
 
-      setRemoteDataHash(remoteHash);
+      // The legacy layout saves whenever local state differs from this.
+      const isUnsent = !migrated && [...unsaved.values()].some((change) => change.saves === 0);
+      setRemoteDataHash(isUnsent ? "unsaved" : remoteHash);
       // Batched with the dispatch below, so the persist effect never sees this
       // key alongside local state from before the merge.
       setHydratedKey(syncKey);
       if (remoteHash !== localHash) {
+        // At once, because another snapshot can be merged before the next render.
+        stateDataRef.current = mergedData;
         dispatch({ type: "replace", payload: mergedData });
       }
     };
@@ -1150,6 +1317,9 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     /** This member was removed: stop syncing and take the content off the screen. */
     const loseAccess = () => {
       accessLost = true;
+      unsavedRef.current = new Map();
+      cachedItemsRef.current = null;
+      storeUnsaved(syncKey, null);
       setHydratedKey(null);
       dispatch({
         type: "replace",
@@ -1169,7 +1339,11 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       setIsConnecting(false);
     };
 
-    const unsubPublic = onSnapshot(wsDocRef, (snapshot) => {
+    // With metadata, or a snapshot that turns out to be current would not say so.
+    const options = { includeMetadataChanges: true };
+
+    const unsubPublic = onSnapshot(wsDocRef, options, (snapshot) => {
+      if (!arrived(0, snapshot.metadata)) return;
       if (snapshot.exists()) {
         lastPublicData = normalizeWorkspaceData(snapshot.data());
         if (!lastPublicData.members?.[user.uid]) {
@@ -1205,7 +1379,6 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         [PRIVATE_ITEMS_COLLECTION]: new Map([...owned, ...assigned]),
       };
       storedItems = allRemoteItems(collections);
-      retirePending();
 
       // Batched with the merge, so the persist effect sees both or neither.
       setRemoteItems(collections);
@@ -1220,7 +1393,8 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       query(privateItemsRef, where("assigneeIds", "array-contains", user.uid)),
     ];
     const unsubItems = itemSources.map((source, index) =>
-      onSnapshot(source, (snapshot) => {
+      onSnapshot(source, options, (snapshot) => {
+        if (!arrived(1 + index, snapshot.metadata)) return;
         const next = new Map<string, StoredItem>();
         snapshot.docs.forEach((docSnapshot) => {
           const item = { ...(docSnapshot.data() as StoredItem), id: docSnapshot.id };
@@ -1275,7 +1449,8 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         else onLoadError("Failed to load your private items.")(error);
       });
 
-    const unsubPrivate = onSnapshot(privateWsRef, (snapshot) => {
+    const unsubPrivate = onSnapshot(privateWsRef, options, (snapshot) => {
+      if (!arrived(4, snapshot.metadata)) return;
       const stored = snapshot.data();
       if (hasPrivateLists(stored)) {
         // Moving them changes the document, which brings the next snapshot.
@@ -1289,7 +1464,6 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       storedPrivate = lastPrivateExists
         ? { items, settings: stableHash(lastPrivateData.settings) }
         : null;
-      retirePending();
       // Batched with the merge, like the items.
       setRemotePrivate(storedPrivate);
       mergeAndDispatch();
@@ -1302,7 +1476,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       unsubPrivate();
       setHydratedKey(null);
     };
-  }, [user, initialized, currentWorkspaceId]);
+  }, [user, initialized, currentWorkspaceId, recordEarlyChanges]);
 
   // Persist to LocalStorage AND Firestore
   useEffect(() => {
@@ -1321,14 +1495,9 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       // CLOBBERING PROTECTION: see hydratedKey. Also covers switching workspace,
       // when local state still holds the previous workspace's items.
       const syncKey = `${currentWorkspaceId}_${user.uid}`;
-      const changedThisSession = (item: AnyItem) => item.updatedAt >= syncStartedAtRef.current;
       if (hydratedKey !== syncKey) {
         // Saved once loading finishes. Noted in case the page is closed first.
-        const edited = everyItem(state.data).filter(changedThisSession);
-        if (state.data.id === currentWorkspaceId && edited.length > 0) {
-          const ids = new Set([...readUnsavedIds(syncKey), ...edited.map((item) => item.id)]);
-          window.localStorage.setItem(UNSAVED_KEY, JSON.stringify({ syncKey, ids: [...ids] }));
-        }
+        recordEarlyChanges(syncKey, stateDataRef.current);
         return;
       }
 
@@ -1341,18 +1510,25 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       }) => !isOwnerOnly(item);
 
       const privateRef = doc(db, "private_workspaces", syncKey);
-      const track = (ids: string[], save: Promise<unknown>) => {
-        for (const id of ids) countUnsaved(syncKey, id, 1);
-        trackSave(
-          save.finally(() => {
-            for (const id of ids) countUnsaved(syncKey, id, -1);
-          }),
-          () => {
-            // Refused: show what is really stored rather than what was wanted.
-            for (const id of ids) pendingItemIdsRef.current.delete(id);
-            refreshRef.current();
-          },
-        );
+      const track = (ids: string[], save: Promise<unknown>) => trackItemSave(syncKey, ids, save);
+
+      /** Notes every item that differs from storage, and forgets those that no longer do. */
+      const noteChanges = (ids: Set<string>, stored: Map<string, StoredItem | null>) => {
+        const local = toAllItems(state.data);
+        const updates = new Map<string, TrackedChange | null>();
+        for (const id of new Set([...ids, ...unsavedRef.current.keys()])) {
+          const change = unsavedRef.current.get(id);
+          const mine = local.get(id) ?? null;
+          if (change?.saves) {
+            // What it started from stays the same until the server has answered.
+            if (!isSame(change.mine, mine)) updates.set(id, Object.assign(change, { mine }));
+          } else if (ids.has(id)) {
+            updates.set(id, { base: stored.get(id) ?? null, mine, saves: 0 });
+          } else {
+            updates.set(id, null);
+          }
+        }
+        recordUnsaved(syncKey, updates);
       };
 
       const storedPrivate = remotePrivate?.items ?? new Map<string, StoredItem>();
@@ -1400,10 +1576,14 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         const wantedShared = toStoredItems(state.data);
         const { writes, deletes } = planItemWrites(wantedShared, remoteItems, user.uid);
 
+        // Without a connection changes wait here rather than with Firestore, which
+        // would send them as they are and undo what others did in the meantime.
+        const canSend = isOnline && isUpToDate;
+
         // Stored in both places, and not because of a change made here.
         const changedHere = new Set(writes.map(({ item }) => item.id));
         const dropOlder = (id: string, name: ItemCollection) => {
-          if (tidiedRef.current.has(id)) return;
+          if (!canSend || tidiedRef.current.has(id)) return;
           tidiedRef.current.add(id);
           void dropOlderCopy(doc(db, "workspaces", currentWorkspaceId, name, id), privateRef, id);
         };
@@ -1420,9 +1600,14 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
 
         // All of them before any save starts: the first one's echo is merged at
         // once, and would undo the changes still waiting their turn.
-        for (const { item } of writes) pendingItemIdsRef.current.add(item.id);
-        for (const { id } of removals) pendingItemIdsRef.current.add(id);
-        for (const id of privatePatches.keys()) pendingItemIdsRef.current.add(id);
+        const changedIds = new Set([
+          ...writes.map(({ item }) => item.id),
+          ...removals.map(({ id }) => id),
+          ...privatePatches.keys(),
+        ]);
+        for (const id of changedIds) pendingItemIdsRef.current.add(id);
+        noteChanges(changedIds, newestCopies(remoteItems, storedPrivate));
+        if (!canSend) return;
 
         const commit = (id: string, addTo: (batch: WriteBatch) => void) => {
           const batch = writeBatch(db);
@@ -1485,7 +1670,14 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           sanitizeForFirestore(publicData),
           { merge: true },
         );
-        trackSave(publicPromise);
+        const local = toAllItems(state.data);
+        const changedIds = new Set(
+          [...local.keys(), ...basisRef.current.keys(), ...unsavedRef.current.keys()].filter(
+            (id) => !isSame(local.get(id) ?? null, basisRef.current.get(id) ?? null),
+          ),
+        );
+        noteChanges(changedIds, basisRef.current);
+        track([...changedIds], publicPromise);
         for (const id of privatePatches.keys()) pendingItemIdsRef.current.add(id);
         savePrivate();
       }
@@ -1504,8 +1696,11 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     remoteItems,
     remotePrivate,
     hydratedKey,
-    trackSave,
-    countUnsaved,
+    isOnline,
+    isUpToDate,
+    recordEarlyChanges,
+    recordUnsaved,
+    trackItemSave,
   ]);
 
   // Finish requests other members accepted for this member's private items. Must
@@ -1942,10 +2137,13 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       },
       isLoaded,
       user,
-      isSyncing: isConnecting || pendingSaves > 0,
+      isSyncing: isConnecting || pendingSaves > 0 || (Boolean(currentWorkspaceId) && !isUpToDate),
+      hasUnsavedChanges: () => pendingSaves > 0 || unsavedRef.current.size > 0,
       isOnline,
       saveError,
       clearSaveError: () => setSaveError(null),
+      syncNotice,
+      clearSyncNotice: () => setSyncNotice(null),
       isAuthenticating,
       authError,
       clearAuthError: () => setAuthError(null),
@@ -1967,6 +2165,8 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     isConnecting,
     pendingSaves,
     isOnline,
+    isUpToDate,
+    syncNotice,
     saveError,
     authError,
     isAuthenticating,

@@ -7,10 +7,10 @@ import TasksPage from "@/app/(workspace)/tasks/page";
 import { LinkForm } from "@/components/forms/link-form";
 import { Dialog } from "@/components/ui/dialog";
 import { UserButton } from "@/components/user-button";
-import { STORAGE_KEY } from "@/lib/default-data";
+import { STORAGE_KEY, UNSAVED_KEY } from "@/lib/default-data";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { labelWorkspaces } from "@/lib/workspaces";
-import { emitInitialSnapshot, holdSnapshots } from "@/test/fakes/firebase-fake";
+import { emitInitialSnapshot, holdSnapshots, loseConnection } from "@/test/fakes/firebase-fake";
 import { sampleWorkspaceData } from "@/test/sample-data";
 import {
   emptyContent,
@@ -200,6 +200,34 @@ it("closes the account menu with Escape", async () => {
   expect(screen.getByText("Sign Out")).toBeInTheDocument();
   await act(() => userEvent.keyboard("{Escape}"));
   await waitFor(() => expect(screen.queryByText("Sign Out")).not.toBeInTheDocument());
+});
+
+it("asks before signing out would lose changes made offline", async () => {
+  signInWithWorkspace({ ...emptyContent, tasks: [makeTask({ id: "a", title: "First" })] });
+  let toggle = () => {};
+  function Probe() {
+    const { data, toggleTaskCompletion } = useWorkHub();
+    toggle = () => toggleTaskCompletion("a");
+    return <p>{data.tasks.length} tasks</p>;
+  }
+  renderWithProvider(
+    <>
+      <UserButton />
+      <Probe />
+    </>,
+  );
+  await screen.findByText("1 tasks");
+  await settle();
+  await act(async () => loseConnection());
+  act(() => toggle());
+  await settle();
+
+  await userEvent.click(screen.getByRole("button", { name: /Jordan Lee/ }));
+  await userEvent.click(screen.getByText("Sign Out"));
+  const dialog = await screen.findByRole("dialog", { name: "Sign out without saving?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: /Jordan Lee/ })).toBeInTheDocument();
+  expect(window.localStorage.getItem(UNSAVED_KEY)).not.toBeNull();
 });
 
 it("tells apart workspaces that share a name", () => {

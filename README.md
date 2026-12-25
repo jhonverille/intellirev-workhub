@@ -12,7 +12,8 @@ Work Hub is a collaborative productivity workspace built with Next.js, TypeScrip
 - **Trash**: Restore accidentally deleted tasks, projects, notes, and links
 - **Backups**: Export what you can see as JSON; the workspace owner can restore from a file
 - **Settings**: Personal theme and list preferences
-- **Real-time Sync**: Workspace data synced via Firestore with offline `localStorage` fallback
+- **Real-time Sync**: Workspace data synced via Firestore
+- **Works Offline**: The app opens without a connection. Changes are kept in the browser and combined with everyone else's when you reconnect
 - **Authentication**: Google sign-in via Firebase Auth
 
 ## Run locally

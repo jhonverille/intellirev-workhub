@@ -42,6 +42,7 @@ afterEach(() => {
   cleanup();
   resetAuth();
   resetFirestore();
+  Reflect.deleteProperty(window.navigator, "onLine");
   window.localStorage.clear();
   document.documentElement.classList.remove("dark");
   vi.restoreAllMocks();

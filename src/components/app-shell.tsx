@@ -64,6 +64,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     workspaceLoadError,
     saveError,
     clearSaveError,
+    syncNotice,
+    clearSyncNotice,
     lastDeletion,
     clearLastDeletion,
     undoLastDeletion,
@@ -148,7 +150,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <TopNav onOpenSidebar={() => setSidebarOpen(true)} />
           <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
-            {[saveError, storageError].map((message) =>
+            {[
+              { message: saveError, dismiss: clearSaveError },
+              { message: syncNotice, dismiss: clearSyncNotice },
+              { message: storageError, dismiss: null },
+            ].map(({ message, dismiss }) =>
               message ? (
                 <Surface
                   key={message}
@@ -156,9 +162,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className="mb-6 flex items-center justify-between gap-4 border-[color-mix(in_srgb,var(--warning)_20%,var(--line))] bg-[var(--warning-soft)] p-4"
                 >
                   <p className="text-sm font-medium text-[var(--warning)]">{message}</p>
-                  {message === saveError && (
+                  {dismiss && (
                     <button
-                      onClick={clearSaveError}
+                      onClick={dismiss}
                       aria-label="Dismiss"
                       className="shrink-0 p-1 text-[var(--warning)]"
                     >

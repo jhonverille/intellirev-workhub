@@ -86,7 +86,7 @@ describe("a browser copy from an earlier visit", () => {
     await open([task]);
 
     expect(readItem("a")).toMatchObject({ title: "Edited offline" });
-    expect(JSON.parse(window.localStorage.getItem(UNSAVED_KEY) ?? "{}").ids).toEqual([]);
+    await waitFor(() => expect(window.localStorage.getItem(UNSAVED_KEY)).toBeNull());
   });
 
   it("is not used for unconfirmed changes from another workspace", async () => {

@@ -206,7 +206,10 @@ export function readItem(itemId: string, workspaceId = TEST_WORKSPACE_ID) {
   return readStoredItems(workspaceId).get(itemId);
 }
 
-/** Marks items as changed in this browser but never confirmed by the server. */
+/**
+ * Marks items as changed in this browser but never confirmed by the server, in the
+ * format of older versions, which kept only the ids.
+ */
 export function seedUnsaved(ids: string[], user: FakeUser = testUser, workspaceId = TEST_WORKSPACE_ID) {
   window.localStorage.setItem(
     UNSAVED_KEY,
