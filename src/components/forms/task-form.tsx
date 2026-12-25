@@ -37,7 +37,10 @@ export function TaskForm({ initialValue, projects, members, onSubmit, onCancel }
   const [dueDate, setDueDate] = useState(toDateInputValue(initialValue?.dueDate ?? null));
   const [projectId, setProjectId] = useState(initialValue?.projectId ?? "");
   const [assigneeIds, setAssigneeIds] = useState<string[]>(initialValue?.assigneeIds ?? []);
-  const [visibility, setVisibility] = useState<"public" | "private">(initialValue?.visibility ?? "private");
+  const [visibility, setVisibility] = useState<"public" | "private">(
+    // Older items have no setting, which means everyone can see them.
+    initialValue ? (initialValue.visibility ?? "public") : "private",
+  );
   const [error, setError] = useState("");
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {

@@ -499,8 +499,16 @@ export type FakeUser = {
 let currentUser: FakeUser | null = null;
 const authListeners = new Set<(user: FakeUser | null) => void>();
 
+let signInFailure: { code: string; message: string } | null = null;
+
+/** Makes the sign-in window fail, as when Google cannot be reached. */
+export function failSignIn(code: string) {
+  signInFailure = { code, message: `Firebase: Error (${code}).` };
+}
+
 export function resetAuth() {
   currentUser = null;
+  signInFailure = null;
   authListeners.clear();
 }
 
@@ -533,7 +541,10 @@ export function createAuthMock() {
       return () => authListeners.delete(callback);
     },
     getRedirectResult: async () => null,
-    signInWithPopup: async () => ({ user: currentUser }),
+    signInWithPopup: async () => {
+      if (signInFailure) throw signInFailure;
+      return { user: currentUser };
+    },
     signInWithRedirect: async () => undefined,
     signOut: async () => {
       setFakeUser(null);

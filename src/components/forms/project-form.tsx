@@ -39,7 +39,10 @@ export function ProjectForm({
     toDateInputValue(initialValue?.deadline ?? null),
   );
   const [assigneeIds, setAssigneeIds] = useState<string[]>(initialValue?.assigneeIds ?? []);
-  const [visibility, setVisibility] = useState<"public" | "private">(initialValue?.visibility ?? "private");
+  const [visibility, setVisibility] = useState<"public" | "private">(
+    // Older items have no setting, which means everyone can see them.
+    initialValue ? (initialValue.visibility ?? "public") : "private",
+  );
   const [error, setError] = useState("");
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {

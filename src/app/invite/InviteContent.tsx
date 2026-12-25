@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { formatAuthError } from "@/lib/auth-errors";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { acceptInvite, type JoinResult } from "@/lib/workspaces";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,7 @@ const problems: Partial<Record<JoinResult, string>> = {
 
 export default function InviteContent({ inviteId }: { inviteId: string }) {
   const router = useRouter();
-  const { user, signIn, initialized, isAuthenticating } = useWorkHub();
+  const { user, signIn, initialized, isAuthenticating, authError } = useWorkHub();
   const [error, setError] = useState<string | null>(null);
   // An invite works once, so a second attempt would report it as already used.
   const attempted = useRef(false);
@@ -55,6 +56,11 @@ export default function InviteContent({ inviteId }: { inviteId: string }) {
         title="Workspace invitation"
         text="You've been invited to join a workspace. Sign in to accept."
       >
+        {authError && (
+          <p role="alert" className="text-sm font-medium text-[var(--warning)]">
+            {formatAuthError(authError)}
+          </p>
+        )}
         <Button onClick={signIn} disabled={isAuthenticating} className="w-full">
           {isAuthenticating ? "Signing in..." : "Sign in to continue"}
         </Button>

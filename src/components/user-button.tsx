@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { formatAuthError } from "@/lib/auth-errors";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
@@ -47,20 +48,6 @@ export function UserButton() {
         ? "Not saved"
         : "Saved";
   const hasSaveProblem = saveStatus === "Offline" || saveStatus === "Not saved";
-
-  const formatAuthError = (error: string | null) => {
-    if (!error) return null;
-    if (error.includes("auth/popup-blocked")) {
-      return "The sign-in popup was blocked. Redirecting you to sign-in instead...";
-    }
-    if (error.includes("auth/network-request-failed")) {
-      return "Network error. Please check your internet connection.";
-    }
-    if (error.includes("auth/internal-error")) {
-      return "An internal authentication error occurred. Please try again later.";
-    }
-    return error;
-  };
 
   if (!user) {
     const displayError = formatAuthError(authError);
