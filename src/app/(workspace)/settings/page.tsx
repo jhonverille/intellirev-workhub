@@ -13,7 +13,7 @@ import type { WorkspaceData, WorkspaceSettings } from "@/lib/types";
 import { useWorkHub } from "@/lib/work-hub-store";
 
 export default function SettingsPage() {
-  const { data, userRole, updateSettings, importData } = useWorkHub();
+  const { data, userRole, updateSettings, importData, isLoaded } = useWorkHub();
 
   return (
     <SettingsEditor
@@ -21,6 +21,7 @@ export default function SettingsPage() {
       data={data}
       onSave={updateSettings}
       canImport={userRole === "owner"}
+      isLoaded={isLoaded}
       onImport={importData}
     />
   );
@@ -30,12 +31,14 @@ function SettingsEditor({
   data,
   onSave,
   canImport,
+  isLoaded,
   onImport,
 }: {
   data: WorkspaceData;
   onSave: (value: WorkspaceSettings) => void;
   /** An import changes the workspace for everyone, so only its owner may. */
   canImport: boolean;
+  isLoaded: boolean;
   onImport: (value: WorkspaceData) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -58,7 +61,7 @@ function SettingsEditor({
 
       <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
         <Surface className="p-6">
-          <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
+          <h2 className="text-3xl text-[var(--foreground)]">
             Preferences
           </h2>
           <p className="mt-1 text-sm text-[var(--muted)]">
@@ -161,7 +164,7 @@ function SettingsEditor({
         </Surface>
 
         <Surface className="p-6">
-          <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
+          <h2 className="text-3xl text-[var(--foreground)]">
             Your data
           </h2>
           <p className="mt-1 text-sm text-[var(--muted)]">
@@ -198,7 +201,7 @@ function SettingsEditor({
                 ref={fileInputRef}
                 type="file"
                 accept=".json"
-                className="sr-only"
+                className="hidden"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (!file) return;
@@ -241,6 +244,7 @@ function SettingsEditor({
                   variant="secondary"
                   size="sm"
                   className="gap-2"
+                  disabled={!isLoaded}
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <UploadIcon className="h-4 w-4" />

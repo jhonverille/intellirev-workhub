@@ -41,6 +41,10 @@ export function TaskForm({ initialValue, projects, members, onSubmit, onCancel }
     // Older items have no setting, which means everyone can see them.
     initialValue?.visibility ?? "public",
   );
+  // A new task takes on the privacy of a private project it is added to.
+  const followsProject =
+    !initialValue && projects.find((project) => project.id === projectId)?.visibility === "private";
+  const shownVisibility = followsProject ? "private" : visibility;
   const [error, setError] = useState("");
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -61,7 +65,7 @@ export function TaskForm({ initialValue, projects, members, onSubmit, onCancel }
       projectId: projectId || null,
       completed: status === "done",
       assigneeIds,
-      visibility,
+      visibility: shownVisibility,
     });
   };
 
@@ -160,11 +164,15 @@ export function TaskForm({ initialValue, projects, members, onSubmit, onCancel }
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Privacy">
+        <Field
+          label="Privacy"
+          hint={followsProject ? "New tasks in a private project are private too." : undefined}
+        >
           {(fieldProps) => (
             <Select
               {...fieldProps}
-              value={visibility}
+              value={shownVisibility}
+              disabled={followsProject}
               onChange={(event) => setVisibility(event.target.value as "public" | "private")}
             >
               <option value="public">Public (Workspace)</option>
@@ -187,7 +195,7 @@ export function TaskForm({ initialValue, projects, members, onSubmit, onCancel }
                 );
 
                 return (
-                  <div key={member.uid} className="flex items-center justify-between gap-3 text-sm p-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+                  <div key={member.uid} className="flex items-center justify-between gap-3 text-sm p-2.5 border border-[var(--line)] bg-[var(--surface)]">
                     <div className="flex flex-col min-w-0 leading-tight">
                       <span className="truncate font-medium">{member.displayName || "Unknown User"}</span>
                       <span className="truncate text-[10px] text-[var(--muted)]">{member.email}</span>
@@ -203,7 +211,7 @@ export function TaskForm({ initialValue, projects, members, onSubmit, onCancel }
                         Remove
                       </Button>
                     ) : pendingRequest ? (
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)] bg-[var(--accent-faint)] px-2 py-1 rounded">Pending</span>
+                      <span className="text-[10px] font-mono uppercase text-[var(--accent)] bg-[var(--accent-faint)] px-2 py-1">Pending</span>
                     ) : (
                       <Button 
                         size="xs" 

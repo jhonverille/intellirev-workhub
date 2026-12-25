@@ -79,6 +79,37 @@ describe("a new item", () => {
     );
     expect(readStoredItems().size).toBe(0);
   });
+
+  it("shows a task as private while a private project is chosen", async () => {
+    signInWithWorkspace({
+      ...emptyContent,
+      projects: [
+        {
+          id: "secret",
+          name: "Secret project",
+          description: "",
+          status: "active",
+          deadline: null,
+          assigneeIds: [testUser.uid],
+          ownerId: testUser.uid,
+          visibility: "private",
+          createdAt: new Date(0).toISOString(),
+          updatedAt: new Date(0).toISOString(),
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderWithProvider(<TasksPage />);
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    await screen.findByRole("option", { name: "Secret project" });
+    await user.selectOptions(screen.getByLabelText("Project"), "secret");
+    expect(screen.getByLabelText("Privacy")).toHaveValue("private");
+    expect(screen.getByLabelText("Privacy")).toBeDisabled();
+
+    await user.selectOptions(screen.getByLabelText("Project"), "");
+    expect(screen.getByLabelText("Privacy")).toHaveValue("public");
+    expect(screen.getByLabelText("Privacy")).toBeEnabled();
+  });
 });
 
 describe("TasksPage", () => {

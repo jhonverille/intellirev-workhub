@@ -141,7 +141,10 @@ type WorkspaceContextValue = {
   setOpenItem: (item: ItemRef | null) => void;
   updateSettings: (settings: WorkspaceSettings) => void;
   setTheme: (theme: ThemePreference) => void;
+  /** Ignored until `isLoaded`. */
   importData: (data: WorkspaceData) => void;
+  /** The current workspace has arrived from the server, not only from the browser's copy. */
+  isLoaded: boolean;
   user: User | null;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -1555,6 +1558,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
 
   const contextValue: WorkspaceContextValue = useMemo(() => {
     const isHead = Boolean(user) && state.data.ownerId === user?.uid;
+    const isLoaded = Boolean(user) && hydratedKey === `${currentWorkspaceId}_${user?.uid}`;
     const canManageItem = (item: VisibilityScoped) => canManage(item, user?.uid, isHead);
     const canContributeTo = (item: VisibilityScoped) => canContribute(item, user?.uid, isHead);
     const manageableIds = (items: readonly AnyItem[], ids: string[]) =>
@@ -1874,7 +1878,9 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         });
       },
       importData: (payload: WorkspaceData) => {
-        if (!user || !isHead) return;
+        // An import is compared with what the workspace holds, and its items keep
+        // their old dates, so loading afterwards would take them for stale copies.
+        if (!user || !isHead || !isLoaded) return;
         dispatch({
           type: "replace",
           payload: mergeImportedData(payload, stateDataRef.current, user.uid),
@@ -1934,6 +1940,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           console.error("Sign out failed", error);
         }
       },
+      isLoaded,
       user,
       isSyncing: isConnecting || pendingSaves > 0,
       isOnline,
@@ -1956,6 +1963,7 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     storageError,
     resolvedTheme,
     user,
+    hydratedKey,
     isConnecting,
     pendingSaves,
     isOnline,

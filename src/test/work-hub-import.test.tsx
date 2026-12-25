@@ -33,9 +33,9 @@ const partialExport = {
 };
 
 function ImportHarness() {
-  const { data, initialized, importData } = useWorkHub();
+  const { data, isLoaded, importData } = useWorkHub();
 
-  if (!initialized) return <p>Loading</p>;
+  if (!isLoaded) return <p>Loading</p>;
 
   return (
     <div>
