@@ -9,12 +9,12 @@ import {
   getWriteCount,
   holdSnapshots,
   simulateRemoteWrite,
-  readDoc,
   seedDoc,
 } from "@/test/fakes/firebase-fake";
 import {
   itemDocPath,
   privateWorkspaceDocPath,
+  readPrivateData,
   readItem,
   readStoredItems,
   renderWithProvider,
@@ -236,7 +236,7 @@ describe("workspace sync", () => {
       expect(storedTasks().map((item) => item.title)).toEqual(["Fresh public task"]);
     });
 
-    const privateDoc = readDoc(privateWorkspaceDocPath()) as WorkspaceData;
+    const privateDoc = readPrivateData();
     expect(privateDoc.tasks.map((task) => task.title)).toEqual(["Fresh private task"]);
   });
 

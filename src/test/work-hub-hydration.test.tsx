@@ -9,6 +9,7 @@ import {
   getWriteCount,
   holdSnapshots,
   listDocs,
+  loadFromCache,
   readDoc,
   seedDoc,
   simulateRemoteWrite,
@@ -16,6 +17,8 @@ import {
 import {
   itemsCollectionPath,
   privateWorkspaceDocPath,
+  readPrivateData,
+  seedPrivateData,
   readItem,
   renderWithProvider,
   signInWithWorkspace,
@@ -99,11 +102,11 @@ function seedLocalCache(overrides: Partial<WorkspaceData> = {}) {
 }
 
 function seedPrivateDoc(tasks: Task[]) {
-  seedDoc(privateWorkspaceDocPath(), { ...sampleWorkspaceData, ...emptyContent, tasks });
+  seedPrivateData({ tasks });
 }
 
 function privateTitles() {
-  return (readDoc(privateWorkspaceDocPath()) as WorkspaceData).tasks
+  return readPrivateData().tasks
     .map((task) => task.title)
     .sort();
 }
@@ -225,6 +228,44 @@ describe("saving waits for hydration", () => {
 
     expect(screen.getByTestId("titles")).toHaveTextContent("Theirs");
     expect([...listDocs(otherItems).keys()]).toEqual(["theirs"]);
+    expect(readItem("public")).toMatchObject({ deleted: false });
+  });
+
+  it("does not carry items into a workspace in the old layout that loads at once", async () => {
+    signInWithWorkspace({ ...emptyContent, tasks: [publicTask] });
+    seedPrivateData({ tasks: [privateTask] });
+    const oldDoc = workspaceDocPath(OTHER_WORKSPACE_ID);
+    const oldPrivateDoc = `private_workspaces/${OTHER_WORKSPACE_ID}_${testUser.uid}`;
+    seedDoc(oldDoc, {
+      ...emptyContent,
+      id: OTHER_WORKSPACE_ID,
+      name: "Old",
+      ownerId: "user-2",
+      members: { [testUser.uid]: { uid: testUser.uid, role: "member" } },
+      tasks: [makeTask({ id: "old", title: "Old" })],
+    });
+    renderWithProvider(<Probe />);
+    await waitFor(() => expect(screen.getByTestId("titles")).toHaveTextContent("Private"));
+    await settle();
+
+    loadFromCache();
+    await act(async () =>
+      simulateRemoteWrite(`users/${testUser.uid}`, {
+        uid: testUser.uid,
+        currentWorkspaceId: OTHER_WORKSPACE_ID,
+        workspaceIds: [TEST_WORKSPACE_ID, OTHER_WORKSPACE_ID],
+      }),
+    );
+    await settle();
+    expect(hub.data.tasks.map((task) => task.title)).toEqual(["Old"]);
+
+    // This layout saves everything on screen with the next change.
+    act(() => hub.toggleTaskCompletion("old"));
+    await settle();
+    expect((readDoc(oldDoc)?.tasks as Task[]).map((task) => [task.id, task.completed])).toEqual([
+      ["old", true],
+    ]);
+    expect(JSON.stringify(readDoc(oldPrivateDoc) ?? {})).not.toContain("Private");
     expect(readItem("public")).toMatchObject({ deleted: false });
   });
 });

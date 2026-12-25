@@ -50,17 +50,23 @@ import {
   changedFields,
   combineById,
   combineCollections,
+  diffItems,
   fromStoredItems,
+  hasPrivateLists,
   isOwnerOnly,
   ITEMS_COLLECTION,
   ITEMS_SCHEMA_VERSION,
+  movePrivateLists,
   planItemWrites,
   PRIVATE_ITEMS_COLLECTION,
+  readPrivateItems,
   REQUESTS_COLLECTION,
   resolveSharing,
   sameItem,
+  toOwnItems,
   toStoredItems,
   withStoredUpdates,
+  type ItemCollection,
   type ItemWrite,
   type RemoteItems,
   type StoredItem,
@@ -86,12 +92,15 @@ import {
   getDoc,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
   writeBatch,
+  type DocumentReference,
   type FirestoreError,
   type Query,
+  type WriteBatch,
 } from "firebase/firestore";
 
 export type ItemType = keyof WorkspaceData["trash"];
@@ -510,71 +519,50 @@ function everyItem(data: WorkspaceData): AnyItem[] {
   ]);
 }
 
-/** What a private document holds: its items by id, and all of it as one hash. */
-type PrivateContent = { items: Map<string, string>; hash: string };
+/** What this member's private document holds, with the settings as a hash. */
+type PrivateContent = { items: Map<string, StoredItem>; settings: string };
 
-function describePrivateContent(data: WorkspaceData): PrivateContent {
-  // Items are read back normalized, so compare them that way.
-  const active = normalizeWorkspaceData(data);
-  const binned = normalizeWorkspaceData(data.trash);
-  const items = new Map<string, string>();
-  for (const [state, content] of [["active", active], ["binned", binned]] as const) {
-    for (const item of [...content.tasks, ...content.projects, ...content.notes, ...content.links]) {
-      items.set(item.id, `${state}:${stableHash(item)}`);
-    }
-  }
+/** The fields to send for an item, given what is stored of it now. */
+function itemPatch(item: StoredItem, existing: StoredItem | undefined): Record<string, unknown> {
+  if (!existing) return sanitizeForFirestore(item);
+  const { set, remove, newUpdates } = changedFields(existing, item);
   return {
-    items,
-    hash: stableHash([[...items].sort(), active.settings, active.assignmentRequests]),
+    ...sanitizeForFirestore(set),
+    ...Object.fromEntries(remove.map((key) => [key, deleteField()])),
+    ...(newUpdates.length ? { updates: arrayUnion(...sanitizeForFirestore(newUpdates)) } : {}),
   };
 }
 
 /**
- * What this member's private document should hold: their own items and
- * preferences. Trash is filtered too: sending the whole bin put other members'
- * deleted items in a document only this member can read, and this member's
- * private deletions in the shared one.
+ * Adds one planned write to a batch, touching only what changed on an existing
+ * item. A move between places is always a single batch: another device that saw
+ * the item in both could take one for a leftover, and in neither for deleted.
  */
-function toPrivateData(data: WorkspaceData): WorkspaceData {
-  return {
-    ...data,
-    members: {}, // Skip member map in private
-    tasks: data.tasks.filter(isOwnerOnly),
-    projects: data.projects.filter(isOwnerOnly),
-    notes: data.notes.filter(isOwnerOnly),
-    links: data.links.filter(isOwnerOnly),
-    trash: {
-      tasks: data.trash.tasks.filter(isOwnerOnly),
-      projects: data.trash.projects.filter(isOwnerOnly),
-      notes: data.trash.notes.filter(isOwnerOnly),
-      links: data.trash.links.filter(isOwnerOnly),
-    },
-    // Requests live on the workspace document only. Writing [] here keeps the
-    // per-user doc authoritative-empty, so a private doc written by an older
-    // build cannot feed stale requests back through the merge.
-    assignmentRequests: [],
-  };
+function addItemWrite(
+  batch: WriteBatch,
+  workspaceId: string,
+  { collection: name, item, existing, movedFrom }: ItemWrite,
+) {
+  const ref = doc(db, "workspaces", workspaceId, name, item.id);
+  const patch = itemPatch(item, existing);
+  if (existing) batch.update(ref, patch);
+  else batch.set(ref, patch);
+  if (movedFrom) batch.delete(doc(db, "workspaces", workspaceId, movedFrom, item.id));
 }
 
-/** Sends one planned write, touching only what changed on an existing item. */
-function saveItem(workspaceId: string, { collection: name, item, existing, movedFrom }: ItemWrite) {
-  const ref = doc(db, "workspaces", workspaceId, name, item.id);
-
-  if (movedFrom) {
-    const batch = writeBatch(db);
-    batch.set(ref, sanitizeForFirestore(item));
-    batch.delete(doc(db, "workspaces", workspaceId, movedFrom, item.id));
-    return batch.commit();
-  }
-
-  if (!existing) return setDoc(ref, sanitizeForFirestore(item));
-
-  const { set, remove, newUpdates } = changedFields(existing, item);
-  return updateDoc(ref, {
-    ...sanitizeForFirestore(set),
-    ...Object.fromEntries(remove.map((key) => [key, deleteField()])),
-    ...(newUpdates.length ? { updates: arrayUnion(...sanitizeForFirestore(newUpdates)) } : {}),
-  });
+/**
+ * For an item stored both as shared and as private, which older versions could
+ * leave behind: removes the older copy. In a transaction, because an item that
+ * another device is moving right now can look the same from here.
+ */
+function dropOlderCopy(sharedRef: DocumentReference, privateRef: DocumentReference, id: string) {
+  return runTransaction(db, async (transaction) => {
+    const shared = (await transaction.get(sharedRef)).data();
+    const own = readPrivateItems((await transaction.get(privateRef)).data()).get(id);
+    if (!shared || !own) return;
+    if (String(own.updatedAt ?? "") > String(shared.updatedAt ?? "")) transaction.delete(sharedRef);
+    else transaction.set(privateRef, { items: { [id]: deleteField() } }, { merge: true });
+  }).catch((error) => console.warn("[WorkHub] Older copy not removed:", error));
 }
 
 /**
@@ -593,7 +581,7 @@ function readUnsavedIds(syncKey: string): string[] {
 
 function describeSaveError(error: unknown) {
   return (error as { code?: string } | null)?.code === "permission-denied"
-    ? "You don't have permission to make that change, so it was not saved."
+    ? "That change was not saved. The item may have been deleted by now, or you don't have permission to change it."
     : "Your last change could not be saved. Please try it again.";
 }
 
@@ -872,8 +860,6 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
   // Applies the latest snapshots to local state again.
   const refreshRef = useRef<() => void>(() => {});
   const syncStartedAtRef = useRef("");
-  // The latest save of the private document, until it is confirmed or refused.
-  const privateSaveRef = useRef<Promise<unknown> | null>(null);
   // How many unconfirmed saves each item has; mirrored to UNSAVED_KEY.
   const unsavedRef = useRef<Map<string, number>>(new Map());
   const countUnsaved = useCallback((syncKey: string, id: string, change: 1 | -1) => {
@@ -890,7 +876,10 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const pendingRequestIdsRef = useRef<Set<string>>(new Set());
-  const lastPrivateWriteHashRef = useRef<string | null>(null);
+  // The settings this device last saved or loaded, as a hash.
+  const savedSettingsRef = useRef<string | null>(null);
+  // Items checked by dropOlderCopy. Once each, so that a refusal cannot loop.
+  const tidiedRef = useRef<Set<string>>(new Set());
   // Read by the request handlers, which are created once per context value and
   // would otherwise close over a stale layout flag.
   const itemsSchemaVersionRef = useRef<number | null>(null);
@@ -914,18 +903,19 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
     // this one.
     pendingItemIdsRef.current = new Set();
     pendingRequestIdsRef.current = new Set();
-    privateSaveRef.current = null;
-    lastPrivateWriteHashRef.current = null;
+    savedSettingsRef.current = null;
+    tidiedRef.current = new Set();
     unsavedRef.current = new Map();
     setRemoteItems(null);
     setRemotePrivate(null);
     setWorkspaceLoadError(null);
-    // Show nothing from the previous workspace while this one loads.
+    // Show nothing from the previous workspace while this one loads. The ref is
+    // cleared too: a workspace the browser still has loads before the next
+    // render, and would be merged with the previous one's items.
     if (stateDataRef.current.id !== currentWorkspaceId) {
-      dispatch({
-        type: "replace",
-        payload: { ...emptyWorkspaceData, settings: stateDataRef.current.settings },
-      });
+      const cleared = { ...emptyWorkspaceData, settings: stateDataRef.current.settings };
+      stateDataRef.current = cleared;
+      dispatch({ type: "replace", payload: cleared });
     }
 
     const wsDocRef = doc(db, "workspaces", currentWorkspaceId);
@@ -1028,15 +1018,16 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       if (pendingItemIdsRef.current.size === 0 || !storedItems || !lastPrivateData) return;
 
       const wantedShared = toStoredItems(stateDataRef.current);
-      const wantedPrivate = describePrivateContent(toPrivateData(stateDataRef.current));
+      const wantedPrivate = toOwnItems(stateDataRef.current);
+      const isSettled = (wanted: StoredItem | undefined, stored: StoredItem | undefined) =>
+        wanted ? Boolean(stored && sameItem(stored, withStoredUpdates(wanted, stored))) : !stored;
       for (const id of [...pendingItemIdsRef.current]) {
-        const wanted = wantedShared.get(id);
-        const stored = storedItems.get(id);
-        const isSharedSettled = wanted
-          ? Boolean(stored && sameItem(stored, withStoredUpdates(wanted, stored)))
-          : !stored;
-        const isPrivateSettled = wantedPrivate.items.get(id) === storedPrivate?.items.get(id);
-        if (isSharedSettled && isPrivateSettled) pendingItemIdsRef.current.delete(id);
+        if (
+          isSettled(wantedShared.get(id), storedItems.get(id)) &&
+          isSettled(wantedPrivate.get(id), storedPrivate?.items.get(id))
+        ) {
+          pendingItemIdsRef.current.delete(id);
+        }
       }
     };
 
@@ -1270,16 +1261,31 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
       }),
     );
 
+    /** In a transaction, so it cannot undo what another device is saving. */
+    const moveLists = () =>
+      runTransaction(db, async (transaction) => {
+        const stored = (await transaction.get(privateWsRef)).data();
+        if (!stored || !hasPrivateLists(stored)) return;
+        transaction.set(privateWsRef, sanitizeForFirestore(movePrivateLists(stored)));
+      }).catch((error) => {
+        if (lastPrivateData) console.warn("[WorkHub] Private items not moved:", error);
+        else onLoadError("Failed to load your private items.")(error);
+      });
+
     const unsubPrivate = onSnapshot(privateWsRef, (snapshot) => {
-      if (snapshot.exists()) {
-        lastPrivateData = normalizeWorkspaceData(snapshot.data());
-        lastPrivateExists = true;
-        storedPrivate = describePrivateContent(lastPrivateData);
-      } else {
-        lastPrivateData = normalizeWorkspaceData({});
-        lastPrivateExists = false;
-        storedPrivate = null;
+      const stored = snapshot.data();
+      if (hasPrivateLists(stored)) {
+        // Moving them changes the document, which brings the next snapshot.
+        void moveLists();
+        return;
       }
+
+      const items = readPrivateItems(stored);
+      lastPrivateData = { ...normalizeWorkspaceData(stored), ...fromStoredItems(items.values()) };
+      lastPrivateExists = snapshot.exists();
+      storedPrivate = lastPrivateExists
+        ? { items, settings: stableHash(lastPrivateData.settings) }
+        : null;
       retirePending();
       // Batched with the merge, like the items.
       setRemotePrivate(storedPrivate);
@@ -1331,44 +1337,53 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
         assigneeIds?: string[];
       }) => !isOwnerOnly(item);
 
-      /**
-       * Saves the private document if it should hold something else than it does,
-       * and marks what changed as pending. Call it before any other save starts:
-       * the first echo is merged at once, and would undo changes not yet marked.
-       * Returns how to start the save, or null if there is nothing to save.
-       */
-      const planPrivateSave = () => {
-        const privateData = toPrivateData(state.data);
-        const wanted = describePrivateContent(privateData);
-        if (wanted.hash === lastPrivateWriteHashRef.current) return null;
-        const isStored = wanted.hash === remotePrivate?.hash && !privateSaveRef.current;
-        lastPrivateWriteHashRef.current = wanted.hash;
-        if (isStored) return null;
-
-        const changedIds = [
-          ...new Set([...wanted.items.keys(), ...(remotePrivate?.items.keys() ?? [])]),
-        ].filter((id) => wanted.items.get(id) !== remotePrivate?.items.get(id));
-        for (const id of changedIds) pendingItemIdsRef.current.add(id);
-
-        return (after?: Promise<unknown>) => {
-          const write = () =>
-            setDoc(
-              doc(db, "private_workspaces", syncKey),
-              sanitizeForFirestore(privateData),
-              { merge: true },
-            );
-          for (const id of changedIds) countUnsaved(syncKey, id, 1);
-          const save: Promise<unknown> = (after ? after.then(write) : write()).finally(() => {
-            for (const id of changedIds) countUnsaved(syncKey, id, -1);
-            if (privateSaveRef.current === save) privateSaveRef.current = null;
-          });
-          privateSaveRef.current = save;
-          trackSave(save, () => {
+      const privateRef = doc(db, "private_workspaces", syncKey);
+      const track = (ids: string[], save: Promise<unknown>) => {
+        for (const id of ids) countUnsaved(syncKey, id, 1);
+        trackSave(
+          save.finally(() => {
+            for (const id of ids) countUnsaved(syncKey, id, -1);
+          }),
+          () => {
             // Refused: show what is really stored rather than what was wanted.
-            for (const id of changedIds) pendingItemIdsRef.current.delete(id);
+            for (const id of ids) pendingItemIdsRef.current.delete(id);
             refreshRef.current();
-          });
-        };
+          },
+        );
+      };
+
+      const storedPrivate = remotePrivate?.items ?? new Map<string, StoredItem>();
+      const wantedPrivate = toOwnItems(state.data);
+      const privateChanges = diffItems(wantedPrivate, storedPrivate);
+      /** What to send for each private item that changed. */
+      const privatePatches = new Map<string, unknown>([
+        ...privateChanges.writes.map(
+          (item) => [item.id, itemPatch(item, storedPrivate.get(item.id))] as const,
+        ),
+        ...privateChanges.deletes.map((id) => [id, deleteField()] as const),
+      ]);
+
+      /** Saves the private changes that are not part of a move, and the settings. */
+      const savePrivate = () => {
+        // Compared with what this device last saved, not with what is stored, or
+        // two devices would keep putting back their own settings.
+        const settings = stableHash(state.data.settings);
+        const saveSettings = settings !== (savedSettingsRef.current ?? remotePrivate?.settings);
+        savedSettingsRef.current = settings;
+        if (privatePatches.size === 0 && !saveSettings) return;
+
+        track(
+          [...privatePatches.keys()],
+          setDoc(
+            privateRef,
+            {
+              // Never send an empty map: that would clear the stored one.
+              ...(privatePatches.size > 0 ? { items: Object.fromEntries(privatePatches) } : {}),
+              ...(saveSettings ? { settings: sanitizeForFirestore(state.data.settings) } : {}),
+            },
+            { merge: true },
+          ),
+        );
       };
 
       if (itemsSchemaVersion === ITEMS_SCHEMA_VERSION) {
@@ -1379,49 +1394,50 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        const { writes, deletes } = planItemWrites(
-          toStoredItems(state.data),
-          remoteItems,
-          user.uid,
-        );
+        const wantedShared = toStoredItems(state.data);
+        const { writes, deletes } = planItemWrites(wantedShared, remoteItems, user.uid);
+
+        // Stored in both places, and not because of a change made here.
+        const changedHere = new Set(writes.map(({ item }) => item.id));
+        const dropOlder = (id: string, name: ItemCollection) => {
+          if (tidiedRef.current.has(id)) return;
+          tidiedRef.current.add(id);
+          void dropOlderCopy(doc(db, "workspaces", currentWorkspaceId, name, id), privateRef, id);
+        };
+        for (const id of privateChanges.deletes) {
+          if (!wantedShared.has(id) || changedHere.has(id)) continue;
+          privatePatches.delete(id);
+          dropOlder(id, remoteItems[ITEMS_COLLECTION].has(id) ? ITEMS_COLLECTION : PRIVATE_ITEMS_COLLECTION);
+        }
+        const removals = deletes.filter(({ collection: name, id }) => {
+          if (!wantedPrivate.has(id) || privatePatches.has(id)) return true;
+          dropOlder(id, name);
+          return false;
+        });
+
         // All of them before any save starts: the first one's echo is merged at
         // once, and would undo the changes still waiting their turn.
         for (const { item } of writes) pendingItemIdsRef.current.add(item.id);
-        for (const { id } of deletes) pendingItemIdsRef.current.add(id);
-        const startPrivateSave = planPrivateSave();
+        for (const { id } of removals) pendingItemIdsRef.current.add(id);
+        for (const id of privatePatches.keys()) pendingItemIdsRef.current.add(id);
 
-        const track = (id: string, start: () => Promise<unknown>) => {
-          countUnsaved(syncKey, id, 1);
-          const save = start();
-          trackSave(
-            save.finally(() => countUnsaved(syncKey, id, -1)),
-            () => {
-              // Refused: show what is really stored rather than what was wanted.
-              pendingItemIdsRef.current.delete(id);
-              refreshRef.current();
-            },
-          );
-          return save;
+        const commit = (id: string, addTo: (batch: WriteBatch) => void) => {
+          const batch = writeBatch(db);
+          addTo(batch);
+          // Changing between shared and private: both sides, or neither.
+          if (privatePatches.has(id)) {
+            batch.set(privateRef, { items: { [id]: privatePatches.get(id) } }, { merge: true });
+            privatePatches.delete(id);
+          }
+          track([id], batch.commit());
         };
-
-        // Private items being shared for the first time leave the private
-        // document, so that one is only saved once their new copies are stored.
-        const newlyShared: Promise<unknown>[] = [];
         for (const write of writes) {
-          const save = track(write.item.id, () => saveItem(currentWorkspaceId, write));
-          if (remotePrivate?.items.has(write.item.id)) newlyShared.push(save);
+          commit(write.item.id, (batch) => addItemWrite(batch, currentWorkspaceId, write));
         }
-        startPrivateSave?.(newlyShared.length > 0 ? Promise.all(newlyShared) : undefined);
-
-        const privateIds = new Set(
-          everyItem(state.data).filter(isOwnerOnly).map((item) => item.id),
-        );
-        for (const { collection: name, id } of deletes) {
-          const remove = () => deleteDoc(doc(db, "workspaces", currentWorkspaceId, name, id));
-          // Becoming private: only once the private copy is stored.
-          const privateSave = privateIds.has(id) ? privateSaveRef.current : null;
-          track(id, () => (privateSave ? privateSave.then(remove) : remove()));
+        for (const { collection: name, id } of removals) {
+          commit(id, (batch) => batch.delete(doc(db, "workspaces", currentWorkspaceId, name, id)));
         }
+        savePrivate();
         return;
       }
 
@@ -1467,7 +1483,8 @@ export function WorkHubProvider({ children }: { children: ReactNode }) {
           { merge: true },
         );
         trackSave(publicPromise);
-        planPrivateSave()?.();
+        for (const id of privatePatches.keys()) pendingItemIdsRef.current.add(id);
+        savePrivate();
       }
     } catch {
       setStorageError(

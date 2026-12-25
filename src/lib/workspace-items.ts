@@ -12,6 +12,7 @@
  * holds the pure translation between that storage shape and the in-memory
  * `WorkspaceData` the app renders, plus the diff that decides what to write.
  */
+import { normalizeWorkspaceData } from "@/lib/default-data";
 import type { ItemUpdate, WorkspaceData } from "@/lib/types";
 
 export type ItemKind = "task" | "project" | "note" | "link";
@@ -107,7 +108,19 @@ function store(kind: ItemKind, item: { id: string }, deleted: boolean): StoredIt
  * The shared items this client believes should exist, keyed by id. Items private
  * to their owner are excluded: those belong to the per-user document.
  */
-export function toStoredItems(data: WorkspaceData): Map<string, StoredItem> {
+export function toStoredItems(data: Collections): Map<string, StoredItem> {
+  return collectItems(data, (item) => !isOwnerOnly(item));
+}
+
+/** The rest: what this member's private document should hold. */
+export function toOwnItems(data: Collections): Map<string, StoredItem> {
+  return collectItems(data, isOwnerOnly);
+}
+
+function collectItems(
+  data: Collections,
+  belongs: (item: { visibility?: "public" | "private"; assigneeIds?: string[] }) => boolean,
+): Map<string, StoredItem> {
   const result = new Map<string, StoredItem>();
 
   const add = (
@@ -116,7 +129,7 @@ export function toStoredItems(data: WorkspaceData): Map<string, StoredItem> {
     deleted: boolean,
   ) => {
     for (const item of items) {
-      if (isOwnerOnly(item)) continue;
+      if (!belongs(item)) continue;
       result.set(item.id, store(kind, item, deleted));
     }
   };
@@ -163,6 +176,46 @@ export function fromStoredItems(items: Iterable<StoredItem>): Collections {
   }
 
   return result;
+}
+
+const PRIVATE_LISTS = ["tasks", "projects", "notes", "links", "trash"] as const;
+
+/**
+ * A member's private document keeps its items in a map, `items.{id}`, so that two
+ * of their devices saving different items do not touch the same field.
+ */
+export function readPrivateItems(stored: Record<string, unknown> | undefined): Map<string, StoredItem> {
+  const items = (stored?.items ?? {}) as Record<string, StoredItem>;
+  return new Map(
+    // An edit can reach an item another device has just deleted for good, which
+    // leaves only the edited fields behind.
+    Object.entries(items).filter(([id, item]) => item.id === id && KIND_TO_ACTIVE_FIELD[item.kind]),
+  );
+}
+
+/** Older versions kept the items in lists, and replaced those on every save. */
+export function hasPrivateLists(stored: Record<string, unknown> | undefined): boolean {
+  const { trash, ...active } = normalizeWorkspaceData(stored);
+  return [active, trash].some((lists) =>
+    COLLECTION_FIELDS.some((field) => lists[field].length > 0),
+  );
+}
+
+/**
+ * The same document with its lists moved into the map. A page still running an
+ * older version can add lists again later, so the newer copy of an item counts.
+ */
+export function movePrivateLists(stored: Record<string, unknown>): Record<string, unknown> {
+  const lists = normalizeWorkspaceData(stored);
+  const items = readPrivateItems(stored);
+  for (const [id, item] of collectItems(lists, () => true)) {
+    const current = items.get(id);
+    if (!current || String(item.updatedAt ?? "") > String(current.updatedAt ?? "")) items.set(id, item);
+  }
+
+  const next: Record<string, unknown> = { ...stored, items: Object.fromEntries(items) };
+  for (const field of PRIVATE_LISTS) delete next[field];
+  return next;
 }
 
 /**

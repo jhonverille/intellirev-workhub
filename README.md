@@ -72,8 +72,12 @@ Firestore holds these per workspace:
   people. Only the owner of the item and those people can read them.
 - `workspaces/{id}/requests/{requestId}` — pending assignment requests, readable by
   the two people involved.
-- `private_workspaces/{id}_{uid}` — that member's private items and their
-  personal settings (theme, list preferences).
+- `private_workspaces/{id}_{uid}` — that member's private items, in a map by id so
+  that two of their devices can save different items, and their personal settings
+  (theme, list preferences). Documents that older builds filled with lists are
+  converted when they are next opened.
+
+An item changing between shared and private is written to both places in one batch.
 
 Workspaces written by older builds kept all content in arrays on the workspace
 document. They are read as-is until the owner next opens them, at which point the
@@ -93,4 +97,6 @@ firebase deploy --only firestore:rules
 
 ## Deployment
 
-Deployed via Firebase Hosting. Run `firebase deploy` to publish.
+Deployed via Firebase Hosting. Run `npm run deploy` to publish. Always build with
+`npm run build`, not `next build`: it also corrects the names of the preload files
+when building on Windows.

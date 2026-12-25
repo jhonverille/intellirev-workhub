@@ -18,6 +18,7 @@ import {
   makeTask,
   privateItemsPath,
   privateWorkspaceDocPath,
+  readPrivateData,
   readItem,
   renderWithProvider,
   seedUnsaved,
@@ -126,7 +127,7 @@ describe("a save the server refuses", () => {
     act(() => hub.updateTask("secret", { ...secret, assigneeIds: ["user-2"] }));
     await settle();
 
-    expect(readDoc(privateWorkspaceDocPath())).toMatchObject({ tasks: [{ id: "secret" }] });
+    expect(readPrivateData()).toMatchObject({ tasks: [{ id: "secret" }] });
     expect(screen.getByTestId("titles")).toHaveTextContent("Secret");
     expect(hub.saveError).not.toBeNull();
   });

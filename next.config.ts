@@ -15,6 +15,15 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  experimental: {
+    // Losing the connection must not take people out of the app. By default a
+    // page is fetched again after five minutes, and if that fails the browser
+    // opens its address instead, which offline is an error page. The pages hold
+    // no data of their own, so keep them for a working day; one that was never
+    // loaded waits for the connection.
+    staleTimes: { static: 12 * 60 * 60 },
+    useOffline: true,
+  },
   ...(isDev
     ? {
         async headers() {

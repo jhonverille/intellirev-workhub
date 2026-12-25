@@ -10,6 +10,7 @@ import { WorkHubProvider, useWorkHub } from "@/lib/work-hub-store";
 import { listDocs, readDoc, seedDoc, setFakeUser, type FakeUser } from "@/test/fakes/firebase-fake";
 import {
   privateWorkspaceDocPath,
+  readPrivateData,
   readItem,
   readStoredItems,
   requestDocPath,
@@ -178,7 +179,7 @@ describe("accepting a request for a private item", () => {
     await asMember(owner);
     expect(readItem("secret")).toMatchObject({ ownerId: owner.uid, assigneeIds: [sam.uid] });
     expect(requestCount()).toBe(0);
-    const mine = readDoc(privateWorkspaceDocPath(owner)) as WorkspaceData;
+    const mine = readPrivateData(owner);
     expect([...mine.tasks, ...mine.projects]).toEqual([]);
 
     await asMember(sam, () => {
@@ -196,7 +197,7 @@ describe("accepting a request for a private item", () => {
 
     expect(readStoredItems().size).toBe(0);
     expect(requestCount()).toBe(0);
-    const mine = readDoc(privateWorkspaceDocPath(owner)) as WorkspaceData;
+    const mine = readPrivateData(owner);
     expect(mine.tasks).toMatchObject([{ id: "secret", assigneeIds: [] }]);
   });
 

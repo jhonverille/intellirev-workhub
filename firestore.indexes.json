@@ -47,5 +47,9 @@
   //   },
   // ]
   "indexes": [],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    // A member's private items share one document, and nothing queries them.
+    // Indexed, every field of every item would count towards its limit.
+    { "collectionGroup": "private_workspaces", "fieldPath": "items", "indexes": [] }
+  ]
 }

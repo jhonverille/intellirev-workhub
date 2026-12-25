@@ -38,11 +38,15 @@ const heldPaths = new Set<string>();
 const deniedPaths = new Set<string>();
 // Paths whose writes land locally but are never confirmed, as when offline.
 const unconfirmedPaths = new Set<string>();
+// Held until a test says the connection is back.
+const heldConfirmations = new Map<string, Promise<void>>();
+const lastWrites = new Map<string, DocData>();
 // Writes per path. A sync bug shows up as a write count that never settles,
 // which is otherwise invisible until a test runs the heap out of memory.
 const writeCounts = new Map<string, number>();
 const pendingInitial = new Map<string, Set<SnapshotListener>>();
 let autoIdCounter = 0;
+let isLoadingFromCache = false;
 
 // --- test control surface ---------------------------------------------------
 
@@ -54,8 +58,11 @@ export function resetFirestore() {
   heldPaths.clear();
   deniedPaths.clear();
   unconfirmedPaths.clear();
+  heldConfirmations.clear();
+  lastWrites.clear();
   writeCounts.clear();
   autoIdCounter = 0;
+  isLoadingFromCache = false;
 }
 
 export function seedDoc(path: string, data: DocData) {
@@ -110,6 +117,14 @@ export function emitInitialSnapshot(path: string) {
   waiting.forEach((listener) => listener(snapshotFor(path)));
 }
 
+/**
+ * From now on first snapshots arrive before the page can redraw, as they do for
+ * documents the browser still has from an earlier visit.
+ */
+export function loadFromCache() {
+  isLoadingFromCache = true;
+}
+
 /** Refuse writes to these paths the way the security rules do. */
 export function denyWrites(paths: string[]) {
   paths.forEach((path) => deniedPaths.add(path));
@@ -118,6 +133,27 @@ export function denyWrites(paths: string[]) {
 /** Writes to these paths are echoed at once, but never confirmed by the server. */
 export function neverConfirmWrites(paths: string[]) {
   paths.forEach((path) => unconfirmedPaths.add(path));
+}
+
+/** Like `neverConfirmWrites`, until the returned function is called. */
+export function holdConfirmations(paths: string[]) {
+  let confirm = () => {};
+  const confirmed = new Promise<void>((resolve) => (confirm = resolve));
+  paths.forEach((path) => heldConfirmations.set(path, confirmed));
+  return () => {
+    paths.forEach((path) => heldConfirmations.delete(path));
+    confirm();
+  };
+}
+
+/** What the last `setDoc` to this path sent, before it was merged. */
+export function getLastWrite(path: string) {
+  return lastWrites.get(path);
+}
+
+/** Someone else deletes a document, and the client under test has not heard yet. */
+export function removeQuietly(path: string) {
+  docs.delete(path);
 }
 
 // --- firestore doubles -----------------------------------------------------
@@ -267,6 +303,26 @@ function applyPatch(current: DocData, patch: DocData): DocData {
   return next;
 }
 
+/** `merge: true` also merges inside maps, down to the fields given. */
+function mergeDeep(current: DocData, patch: DocData): DocData {
+  const next: DocData = { ...current };
+  for (const [key, value] of Object.entries(patch)) {
+    const isMap =
+      value !== null &&
+      typeof value === "object" &&
+      Object.getPrototypeOf(value) === Object.prototype &&
+      Object.keys(value).length > 0 &&
+      ![ARRAY_UNION, ARRAY_REMOVE, DELETE_FIELD].some((sentinel) => sentinel in value);
+    // Field names in a map are taken literally, so a dot is not a path here.
+    const merged = isMap
+      ? mergeDeep((next[key] as DocData) ?? {}, value as DocData)
+      : applyPatch({ value: next[key] }, { value }).value;
+    if (merged === undefined) delete next[key];
+    else next[key] = merged;
+  }
+  return next;
+}
+
 type FakeWrite = { path: string; next: () => DocData | undefined };
 
 /** All or nothing, like a batch: nothing is stored if any write is refused. */
@@ -280,12 +336,13 @@ function commitWrites(writes: FakeWrite[]): Promise<void> {
   }
   results.forEach(({ path }) => notify(path));
   const isConfirmed = !writes.some(({ path }) => unconfirmedPaths.has(path));
-  return isConfirmed ? Promise.resolve() : new Promise(() => {});
+  if (!isConfirmed) return new Promise(() => {});
+  return Promise.all(writes.map(({ path }) => heldConfirmations.get(path))).then(() => {});
 }
 
 const setWrite = (ref: FakeRef, data: DocData, options?: { merge?: boolean }): FakeWrite => ({
   path: ref.path,
-  next: () => (options?.merge ? applyPatch(docs.get(ref.path) ?? {}, data) : (checked(data) as DocData)),
+  next: () => (options?.merge ? mergeDeep(docs.get(ref.path) ?? {}, data) : (checked(data) as DocData)),
 });
 
 const updateWrite = (ref: FakeRef, patch: DocData): FakeWrite => ({
@@ -327,10 +384,29 @@ export function createFirestoreMock() {
     orderBy: () => null,
     limit: () => null,
 
-    setDoc: async (ref: FakeRef, data: DocData, options?: { merge?: boolean }) =>
-      commitWrites([setWrite(ref, data, options)]),
+    setDoc: async (ref: FakeRef, data: DocData, options?: { merge?: boolean }) => {
+      lastWrites.set(ref.path, data);
+      return commitWrites([setWrite(ref, data, options)]);
+    },
     updateDoc: async (ref: FakeRef, patch: DocData) => commitWrites([updateWrite(ref, patch)]),
     deleteDoc: async (ref: FakeRef) => commitWrites([deleteWrite(ref)]),
+
+    runTransaction: async (
+      _db: unknown,
+      run: (transaction: {
+        get: (ref: FakeRef) => Promise<FakeSnapshot>;
+        set: (ref: FakeRef, data: DocData, options?: { merge?: boolean }) => void;
+        delete: (ref: FakeRef) => void;
+      }) => Promise<unknown>,
+    ) => {
+      const writes: FakeWrite[] = [];
+      await run({
+        get: async (ref) => snapshotFor(ref.path),
+        set: (ref, data, options) => void writes.push(setWrite(ref, data, options)),
+        delete: (ref) => void writes.push(deleteWrite(ref)),
+      });
+      return commitWrites(writes);
+    },
 
     writeBatch: () => {
       const writes: FakeWrite[] = [];
@@ -376,9 +452,11 @@ export function createFirestoreMock() {
         set.add(collectionNext);
         collectionListeners.set(ref.path, set);
 
-        queueMicrotask(() => {
+        const first = () => {
           if (collectionListeners.get(ref.path)?.has(collectionNext)) collectionNext();
-        });
+        };
+        if (isLoadingFromCache) first();
+        else queueMicrotask(first);
 
         return () => {
           collectionListeners.get(ref.path)?.delete(collectionNext);
@@ -394,9 +472,11 @@ export function createFirestoreMock() {
         waiting.add(next);
         pendingInitial.set(ref.path, waiting);
       } else {
-        queueMicrotask(() => {
+        const first = () => {
           if (listeners.get(ref.path)?.has(next)) next(snapshotFor(ref.path));
-        });
+        };
+        if (isLoadingFromCache) first();
+        else queueMicrotask(first);
       }
 
       return () => {
