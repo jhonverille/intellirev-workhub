@@ -1,7 +1,52 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import ProjectsPage from "@/app/(workspace)/projects/page";
 import TasksPage from "@/app/(workspace)/tasks/page";
-import { renderWithProvider, signInWithWorkspace } from "@/test/test-utils";
+import type { Project } from "@/lib/types";
+import {
+  emptyContent,
+  makeTask,
+  readItem,
+  renderWithProvider,
+  signInWithWorkspace,
+  testUser,
+} from "@/test/test-utils";
+
+// Items from older versions have no privacy setting, and everyone can see them.
+describe("editing an item from an older version", () => {
+  const oldTask = makeTask({ id: "old", title: "Old item" });
+  delete oldTask.visibility;
+  const oldProject: Project = {
+    id: "old",
+    name: "Old item",
+    description: "",
+    status: "active",
+    deadline: null,
+    assigneeIds: [],
+    ownerId: testUser.uid,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+  };
+
+  it.each([
+    ["task", TasksPage, { tasks: [oldTask] }],
+    ["project", ProjectsPage, { projects: [oldProject] }],
+  ])("keeps a %s shared with the workspace", async (_kind, Page, content) => {
+    signInWithWorkspace({ ...emptyContent, ...content });
+    const user = userEvent.setup();
+    renderWithProvider(<Page />);
+
+    await screen.findByText("Old item");
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Privacy")).toHaveValue("public");
+
+    await user.type(screen.getByLabelText("Description"), "Updated");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(readItem("old")).toMatchObject({ description: "Updated" }));
+    expect(readItem("old")?.visibility).not.toBe("private");
+  });
+});
 
 describe("TasksPage", () => {
   it("creates, edits, and deletes a task", async () => {

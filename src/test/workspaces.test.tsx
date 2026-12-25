@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import InviteContent from "@/app/invite/InviteContent";
 import { WorkHubProvider } from "@/lib/work-hub-store";
 import {
@@ -8,7 +9,7 @@ import {
   leaveWorkspace,
   removeMember,
 } from "@/lib/workspaces";
-import { denyWrites, listDocs, neverConfirmWrites, readDoc, seedDoc, setFakeUser } from "@/test/fakes/firebase-fake";
+import { denyWrites, failSignIn, listDocs, neverConfirmWrites, readDoc, seedDoc, setFakeUser } from "@/test/fakes/firebase-fake";
 import { giveWorkspaceTo, settle, signInWithWorkspace, testUser, TEST_WORKSPACE_ID, workspaceDocPath } from "@/test/test-utils";
 
 vi.mock("next/navigation", async (original) => ({
@@ -94,6 +95,23 @@ describe("invite links", () => {
     const leaving = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(leaving);
     expect(leaving.defaultPrevented).toBe(false);
+  });
+
+  it.each([
+    ["auth/popup-closed-by-user", /sign-in cancelled/i],
+    ["auth/network-request-failed", /check your internet connection/i],
+  ])("say why signing in failed (%s)", async (code, message) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setFakeUser(null);
+    failSignIn(code);
+    render(
+      <WorkHubProvider>
+        <InviteContent inviteId="link" />
+      </WorkHubProvider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in to continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("button", { name: "Sign in to continue" })).toBeEnabled();
   });
 });
 
