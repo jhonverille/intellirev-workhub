@@ -242,6 +242,13 @@ describe.skipIf(!host)("workspace content rules", () => {
     expect(await remove("alice", bobs)).toBe(200);
   });
 
+  it("lets members delete what is already gone, and nobody else", async () => {
+    for (const path of ["items/gone", "private_items/gone", "requests/gone"]) {
+      expect(await remove("dan", `${ws}/${path}`)).toBe(200);
+      expect(await remove("mallory", `${ws}/${path}`)).toBe(403);
+    }
+  });
+
   it("lets an assigned person move an item along and comment", async () => {
     const progress = { status: "done", completed: true, updates: [{ id: "1" }], updatedAt: "now" };
     expect(await change("carol", `${ws}/items/bobs`, progress)).toBe(200);

@@ -157,8 +157,10 @@ service cloud.firestore {
           && (managesItem(workspaceId, resource.data)
               || contributesAsAssignee()
               || assignsThemself());
+        // Something already gone may be deleted again, here and below: two
+        // devices that were offline can both have emptied the same trash.
         allow delete: if isWorkspaceMember(workspaceId)
-          && managesItem(workspaceId, resource.data);
+          && (resource == null || managesItem(workspaceId, resource.data));
       }
 
       // Private items shared with specific people. Only the item's owner and
@@ -176,7 +178,7 @@ service cloud.firestore {
           && keepsItemOwner()
           && (resource.data.ownerId == request.auth.uid || contributesAsAssignee());
         allow delete: if isWorkspaceMember(workspaceId)
-          && resource.data.ownerId == request.auth.uid;
+          && (resource == null || resource.data.ownerId == request.auth.uid);
       }
 
       // Assignment requests, one document each. The sender creates it; either
@@ -191,7 +193,8 @@ service cloud.firestore {
         allow create: if isWorkspaceMember(workspaceId)
           && request.resource.data.fromId == request.auth.uid;
         allow delete: if isWorkspaceMember(workspaceId)
-          && (resource.data.fromId == request.auth.uid
+          && (resource == null
+              || resource.data.fromId == request.auth.uid
               || resource.data.toId == request.auth.uid);
         allow update: if false;
       }

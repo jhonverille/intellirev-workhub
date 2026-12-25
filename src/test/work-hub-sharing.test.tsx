@@ -5,9 +5,8 @@ import { DetailDialog } from "@/components/workspace/detail-dialog";
 import type { Note, Project, Task, WorkspaceData } from "@/lib/types";
 import { useWorkHub } from "@/lib/work-hub-store";
 import { resolveSharing } from "@/lib/workspace-items";
-import { readDoc } from "@/test/fakes/firebase-fake";
 import {
-  privateWorkspaceDocPath,
+  readPrivateData,
   readItem,
   readStoredItems,
   renderWithProvider,
@@ -111,7 +110,7 @@ async function settle() {
 
 /** Everything in this member's own document, which nobody else can read. */
 function privateItemIds() {
-  const data = readDoc(privateWorkspaceDocPath()) as WorkspaceData;
+  const data = readPrivateData();
   return [...data.tasks, ...data.projects, ...data.notes].map((item) => item.id);
 }
 

@@ -5,10 +5,13 @@ import { sampleWorkspaceData } from "@/test/sample-data";
 import { UNSAVED_KEY } from "@/lib/default-data";
 import type { Task, WorkspaceData } from "@/lib/types";
 import {
+  fromStoredItems,
   ITEMS_COLLECTION,
   ITEMS_SCHEMA_VERSION,
   PRIVATE_ITEMS_COLLECTION,
+  readPrivateItems,
   REQUESTS_COLLECTION,
+  toOwnItems,
   toStoredItems,
   type StoredItem,
 } from "@/lib/workspace-items";
@@ -54,6 +57,19 @@ export function privateWorkspaceDocPath(
   workspaceId = TEST_WORKSPACE_ID,
 ) {
   return `private_workspaces/${workspaceId}_${user.uid}`;
+}
+
+/** What a member's private document holds, sorted into tasks, projects and so on. */
+export function readPrivateData(user: FakeUser = testUser): WorkspaceData {
+  const stored = readDoc(privateWorkspaceDocPath(user));
+  return { ...stored, ...fromStoredItems(readPrivateItems(stored).values()) } as WorkspaceData;
+}
+
+export function seedPrivateData(content: Partial<WorkspaceData>, user: FakeUser = testUser) {
+  seedDoc(privateWorkspaceDocPath(user), {
+    settings: sampleWorkspaceData.settings,
+    items: Object.fromEntries(toOwnItems({ ...emptyContent, ...content })),
+  });
 }
 
 /** Where private items shared with specific people are kept. */
