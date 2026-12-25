@@ -172,7 +172,7 @@ export default function ProjectsPage() {
           description="Try changing the status filter or widening the search to see more of your project list."
         />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 xl:grid-cols-2">
           {projects.map((project) => {
             const relatedTasks = data.tasks.filter((task) => task.projectId === project.id);
 
@@ -204,14 +204,14 @@ export default function ProjectsPage() {
                     </div>
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-lg font-semibold text-[var(--foreground)]">
+                        <h2 className="text-2xl text-[var(--foreground)]">
                           {project.name}
                         </h2>
                         <Badge tone={getProjectStatusTone(project.status)}>
                           {project.status}
                         </Badge>
                         {project.visibility === "private" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warning)]">
+                          <span className="inline-flex items-center gap-1 border border-current/35 px-2 py-0.5 font-mono text-[11px] uppercase leading-5 text-[var(--warning)]">
                             <LockIcon className="h-3 w-3" />
                             Private
                           </span>
@@ -241,7 +241,7 @@ export default function ProjectsPage() {
                   </span>
                   <span>{relatedTasks.length} linked task{relatedTasks.length === 1 ? "" : "s"}</span>
                   {project.assigneeIds?.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--surface-strong)] text-[10px] font-semibold">
+                    <span className="px-2 py-0.5 bg-[var(--surface-strong)] text-[10px] font-semibold">
                       {project.assigneeIds.length} Assignee{project.assigneeIds.length > 1 ? "s" : ""}
                     </span>
                   )}

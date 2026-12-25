@@ -26,7 +26,7 @@ type CalendarProps = {
 };
 
 const itemStyle =
-  "relative w-full shrink-0 truncate rounded-lg border border-[var(--line)] px-2 text-left text-[10px] shadow-sm transition hover:border-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]";
+  "relative w-full shrink-0 truncate border border-[var(--line)] px-2 text-left text-[10px] transition hover:border-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]";
 
 /** Due dates are plain days, so they must not shift with the reader's time zone. */
 function fallsOn(date: string | null, day: Date) {
@@ -72,18 +72,18 @@ export function Calendar({
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between px-2">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
+          <h2 className="text-3xl text-[var(--foreground)]">
             {format(currentMonth, "MMMM yyyy")}
           </h2>
           <p className="text-sm text-[var(--muted)]">
             Viewing {format(currentMonth, "MMMM")} schedule
           </p>
         </div>
-        <div className="flex items-center gap-1 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-1 shadow-sm">
+        <div className="flex items-center gap-1 border border-[var(--line)] bg-[var(--surface)] p-1">
           <button
             onClick={onPrevMonth}
             aria-label="Previous month"
-            className="rounded-xl p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)]"
+            className="p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)]"
           >
             <ChevronRightIcon className="h-4 w-4 rotate-180" />
           </button>
@@ -96,19 +96,19 @@ export function Calendar({
           <button
             onClick={onNextMonth}
             aria-label="Next month"
-            className="rounded-xl p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)]"
+            className="p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)]"
           >
             <ChevronRightIcon className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-[32px] border border-[var(--line)] bg-[var(--surface)] shadow-sm">
+      <div className="overflow-hidden border border-[var(--line)] bg-[var(--surface)]">
         <div className="grid grid-cols-7 border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-strong)_50%,transparent)]">
           {weekDays.map((day) => (
             <div
               key={day}
-              className="py-4 text-center text-xs font-bold uppercase tracking-wider text-[var(--muted)]"
+              className="py-4 text-center text-xs font-mono uppercase text-[var(--muted)]"
             >
               {day}
             </div>
@@ -135,9 +135,9 @@ export function Calendar({
                 <div className="flex items-center justify-between">
                   <span
                     className={cn(
-                      "flex h-8 w-8 items-center justify-center rounded-xl text-sm font-semibold transition",
+                      "flex h-8 w-8 items-center justify-center text-sm font-semibold transition",
                       isTodayDate
-                        ? "bg-[var(--accent)] text-[var(--accent-foreground)] shadow-md"
+                        ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
                         : "text-[var(--foreground)]"
                     )}
                   >

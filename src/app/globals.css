@@ -2,69 +2,67 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* An editorial sheet: off-white paper on linen, ink, hairlines and terracotta. */
 :root {
-  --background: #f5f3ef;
-  --foreground: #182126;
-  --muted: #6b7278;
-  --surface: rgba(255, 255, 255, 0.78);
-  --surface-strong: #ece7df;
-  --surface-hover: #e4ddd3;
-  --line: rgba(24, 33, 38, 0.09);
-  --accent: #2f6a60;
-  --accent-strong: #25564e;
-  --accent-soft: rgba(47, 106, 96, 0.12);
-  --accent-foreground: #f5faf8;
-  --success: #2e7651;
-  --success-soft: rgba(46, 118, 81, 0.12);
-  --warning: #a0641b;
-  --warning-soft: rgba(160, 100, 27, 0.12);
-  --danger: #9d3d36;
-  --danger-soft: rgba(157, 61, 54, 0.12);
-  /* Tints referenced across the UI. Kept as derived mixes so they track
-     --accent / --success / --danger instead of drifting from them. */
-  --accent-faint: color-mix(in srgb, var(--accent) 8%, transparent);
-  --accent-muted: color-mix(in srgb, var(--accent) 16%, transparent);
-  --accent-rgb: 47, 106, 96;
-  --success-faint: color-mix(in srgb, var(--success) 10%, transparent);
-  --danger-strong: color-mix(in srgb, var(--danger) 82%, #000);
-
-  /* The accent doubles as the primary action colour. */
-  --primary: var(--accent);
-  --primary-hover: var(--accent-strong);
+  color-scheme: light;
+  --canvas: #dfdbce;
+  --background: #f5f4ef;
+  --foreground: #0d0d0c;
+  --muted: #66635b;
+  --surface: #f5f4ef;
+  --surface-strong: #eae7dd;
+  --surface-hover: #dfdbce;
+  --line: #d2cfc5;
+  /* Edges of things to press or type in, which have to be easy to find. */
+  --line-strong: #8d897e;
+  --accent: #a5412f;
+  --accent-strong: #84311f;
+  --accent-foreground: #fbfaf6;
+  --success: #3d6646;
+  --warning: #865510;
+  --danger: #9b1c1c;
 }
 
 .dark {
-  --background: #0f1619;
-  --foreground: #f4f4ef;
-  --muted: #a3adb2;
-  --surface: rgba(18, 25, 29, 0.9);
-  --surface-strong: #172127;
-  --surface-hover: #1f2a30;
-  --line: rgba(244, 244, 239, 0.08);
-  --accent: #72b7aa;
-  --accent-strong: #5fa194;
-  --accent-soft: rgba(114, 183, 170, 0.14);
-  --accent-foreground: #0e1416;
-  --success: #7cca9b;
-  --success-soft: rgba(124, 202, 155, 0.14);
-  --warning: #f0bc73;
-  --warning-soft: rgba(240, 188, 115, 0.14);
-  --danger: #f28d86;
-  --danger-soft: rgba(242, 141, 134, 0.14);
-  --accent-faint: color-mix(in srgb, var(--accent) 12%, transparent);
-  --accent-muted: color-mix(in srgb, var(--accent) 22%, transparent);
-  --accent-rgb: 114, 183, 170;
-  --success-faint: color-mix(in srgb, var(--success) 14%, transparent);
-  /* Lighter, not darker, so the hover still reads against a dark surface. */
-  --danger-strong: color-mix(in srgb, var(--danger) 82%, #fff);
+  color-scheme: dark;
+  --canvas: #0d0c0b;
+  --background: #181715;
+  --foreground: #f3f1ea;
+  --muted: #aaa69b;
+  --surface: #181715;
+  --surface-strong: #26241f;
+  --surface-hover: #322f29;
+  --line: #38352f;
+  --line-strong: #7a766b;
+  --accent: #e38f78;
+  --accent-strong: #f0ac99;
+  --accent-foreground: #181715;
+  --success: #8fbf99;
+  --warning: #dcae66;
+  --danger: #f08a80;
+}
 
-  --primary: var(--accent);
-  --primary-hover: var(--accent-strong);
+/* Tints follow the colours above. On both, because a value set on :root alone
+   would keep the light colours in dark mode. */
+:root,
+.dark {
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-faint: color-mix(in srgb, var(--accent) 8%, transparent);
+  --accent-muted: color-mix(in srgb, var(--accent) 18%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 12%, transparent);
+  --success-faint: color-mix(in srgb, var(--success) 10%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 12%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+  --danger-strong: color-mix(in srgb, var(--danger) 82%, var(--foreground));
+
+  /* Main buttons are ink; the accent is for labels, marks and hover. */
+  --primary: var(--foreground);
 }
 
 @theme inline {
-  --font-sans: var(--font-manrope);
-  --font-display: var(--font-newsreader);
+  --font-sans: var(--font-hanken-grotesk), sans-serif;
+  --font-display: var(--font-bebas-neue), "Arial Narrow", sans-serif;
+  --font-mono: var(--font-plex-mono), monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
 
@@ -75,12 +73,44 @@
   --color-card: var(--surface);
   --color-muted: var(--surface-strong);
   --color-border: var(--line);
-  --color-primary: var(--accent);
-  --color-primary-foreground: var(--accent-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--background);
   --color-destructive: var(--danger);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-muted-foreground: var(--muted);
+}
+
+/* Small typewriter-style label above a heading. */
+@utility eyebrow {
+  font-family: var(--font-plex-mono), monospace;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+/* The arrow a browser takes away with its own select style. */
+@utility select-arrow {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238d897e' stroke-width='1.5'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.875rem center;
+}
+
+@layer base {
+  input[type="checkbox"] {
+    accent-color: var(--accent);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-bebas-neue), "Arial Narrow", sans-serif;
+    /* The face has one weight; anything else would be a smeared fake bold. */
+    font-weight: 400;
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+  }
 }
 
 * {
@@ -93,12 +123,9 @@ html {
 
 body {
   min-height: 100vh;
-  background:
-    radial-gradient(circle at top left, rgba(47, 106, 96, 0.09), transparent 28%),
-    radial-gradient(circle at bottom right, rgba(24, 33, 38, 0.06), transparent 28%),
-    var(--background);
+  background: var(--canvas);
   color: var(--foreground);
-  font-family: var(--font-manrope), sans-serif;
+  font-family: var(--font-hanken-grotesk), sans-serif;
   text-rendering: optimizeLegibility;
 }
 
@@ -159,6 +186,8 @@ header {
 .markdown h4,
 .markdown h5,
 .markdown h6 {
+  font-family: var(--font-hanken-grotesk), sans-serif;
+  text-transform: none;
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.3;
@@ -235,7 +264,6 @@ header {
 
 .markdown code {
   background: var(--surface-strong);
-  border-radius: 6px;
   padding: 0.15em 0.4em;
   font-size: 0.875em;
 }
@@ -243,7 +271,6 @@ header {
 .markdown pre {
   background: var(--surface-strong);
   border: 1px solid var(--line);
-  border-radius: 14px;
   padding: 0.9rem 1rem;
   overflow-x: auto;
 }
@@ -289,5 +316,4 @@ header {
 
 .markdown img {
   max-width: 100%;
-  border-radius: 12px;
 }

@@ -73,7 +73,7 @@ export function ActivityFeed({ workspaceId }: ActivityFeedProps) {
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <ActivityIcon className="h-4 w-4 text-[var(--accent)]" />
-        <h2 className="text-sm font-semibold uppercase tracking-widest text-[var(--muted)]">
+        <h2 className="eyebrow">
           Activity
         </h2>
       </div>
@@ -83,12 +83,12 @@ export function ActivityFeed({ workspaceId }: ActivityFeedProps) {
           {[...Array(4)].map((_, i) => (
             <div
               key={i}
-              className="h-10 animate-pulse rounded-2xl bg-[var(--surface-strong)]"
+              className="h-10 animate-pulse bg-[var(--surface-strong)]"
             />
           ))}
         </div>
       ) : events.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-[var(--line)] p-4 text-center text-sm text-[var(--muted)]">
+        <p className="border border-dashed border-[var(--line)] p-4 text-center text-sm text-[var(--muted)]">
           No activity yet. Start by creating a task, project or note.
         </p>
       ) : (
@@ -99,16 +99,16 @@ export function ActivityFeed({ workspaceId }: ActivityFeedProps) {
             return (
             <li
               key={event.id}
-              className="flex items-start gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3 text-sm transition hover:bg-[var(--surface-strong)]"
+              className="flex items-start gap-3 border border-[var(--line)] bg-[var(--surface)] p-3 text-sm transition hover:bg-[var(--surface-strong)]"
             >
               {/* Avatar or emoji fallback */}
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-xs font-bold text-white">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center bg-[var(--accent)] text-xs font-bold text-[var(--accent-foreground)]">
                 {event.userPhotoURL ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={event.userPhotoURL}
                     alt={name}
-                    className="h-7 w-7 rounded-full object-cover"
+                    className="h-7 w-7 object-cover"
                   />
                 ) : (
                   name.charAt(0).toUpperCase()

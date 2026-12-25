@@ -41,7 +41,7 @@ function Avatar({ member, size = "md" }: { member: Member; size?: "sm" | "md" | 
 
   return (
     <div
-      className={`${sizeClasses[size]} flex-shrink-0 rounded-full flex items-center justify-center font-bold bg-[var(--accent-muted)] text-[var(--accent)] border-2 border-[var(--accent)]`}
+      className={`${sizeClasses[size]} flex-shrink-0 flex items-center justify-center font-bold bg-[var(--accent-muted)] text-[var(--accent)] border-2 border-[var(--accent)]`}
     >
       {initials}
     </div>
@@ -161,11 +161,11 @@ export default function TeamPage() {
       {/* ── Head / Workspace Owner Card ── */}
       {head && (
         <Surface className="p-0 overflow-hidden">
-          <div className="bg-gradient-to-r from-[var(--accent)] to-[color-mix(in_srgb,var(--accent)_70%,var(--background))] p-5 text-white">
-            <p className="text-xs font-bold uppercase tracking-widest opacity-80 mb-1">
+          <div className="border-b border-[var(--line)] p-6">
+            <p className="eyebrow mb-1">
               Workspace
             </p>
-            <h2 className="text-lg font-bold">
+            <h2 className="text-2xl">
               {data.name || "This Workspace"}
             </h2>
           </div>
@@ -175,11 +175,11 @@ export default function TeamPage() {
               <Avatar member={head} size="lg" />
               <div className="flex-1 text-center sm:text-left space-y-2">
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                  <h3 className="text-2xl font-bold text-[var(--foreground)]">
+                  <h3 className="text-4xl text-[var(--foreground)]">
                     {head.displayName || head.email}
                   </h3>
                   {head.uid === user?.uid && (
-                    <span className="text-[10px] font-bold bg-[var(--accent)] text-white px-2 py-0.5 rounded-full uppercase tracking-wide">
+                    <span className="text-[10px] font-bold bg-[var(--accent)] text-[var(--accent-foreground)] px-2 py-0.5 uppercase tracking-wide">
                       You
                     </span>
                   )}
@@ -191,19 +191,19 @@ export default function TeamPage() {
 
                 {/* Entity counts */}
                 <div className="flex flex-wrap gap-3 pt-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5 rounded-full">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5">
                     <CheckSquareIcon className="h-3.5 w-3.5" />
                     {entityCounts.tasks} tasks
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5 rounded-full">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5">
                     <FolderIcon className="h-3.5 w-3.5" />
                     {entityCounts.projects} projects
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5 rounded-full">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5">
                     <NoteIcon className="h-3.5 w-3.5" />
                     {entityCounts.notes} notes
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5 rounded-full">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5">
                     <LinkIcon className="h-3.5 w-3.5" />
                     {entityCounts.links} links
                   </span>
@@ -232,7 +232,7 @@ export default function TeamPage() {
       {/* ── Members Grid ── */}
       <div className="space-y-4">
         <div className="flex items-center gap-3">
-          <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--muted)]">
+          <h3 className="eyebrow">
             Members ({regularMembers.length})
           </h3>
           <div className="h-px flex-1 bg-[var(--line)] opacity-50" />
@@ -243,7 +243,7 @@ export default function TeamPage() {
             {regularMembers.map((member) => (
               <Surface
                 key={member.uid}
-                className="p-5 flex flex-col gap-3 hover:translate-y-[-2px] transition-transform duration-200"
+                className="p-5 flex flex-col gap-3"
               >
                 <div className="flex items-center gap-3">
                   <Avatar member={member} size="md" />
@@ -253,7 +253,7 @@ export default function TeamPage() {
                         {member.displayName || "Unknown User"}
                       </h4>
                       {member.uid === user?.uid && (
-                        <span className="text-[10px] font-bold bg-[var(--muted)] text-[var(--foreground)] px-1.5 py-0.5 rounded uppercase tracking-tighter opacity-70">
+                        <span className="text-[10px] font-bold bg-[var(--muted)] text-[var(--foreground)] px-1.5 py-0.5 uppercase tracking-tighter opacity-70">
                           You
                         </span>
                       )}
@@ -263,7 +263,7 @@ export default function TeamPage() {
                 </div>
 
                 <div className="flex items-center justify-between text-xs text-[var(--muted)] border-t border-[var(--line)] pt-3 mt-1">
-                  <span className="capitalize px-2 py-1 bg-[var(--surface-strong)] rounded-full font-medium">
+                  <span className="capitalize px-2 py-1 bg-[var(--surface-strong)] font-medium">
                     Member
                   </span>
                   <span>Joined {formatDate(member.joinedAt)}</span>
@@ -309,7 +309,7 @@ export default function TeamPage() {
       {isOwner && (
         <Surface className="p-6 space-y-4">
           <div>
-            <h2 className="text-base font-semibold text-[var(--foreground)]">
+            <h2 className="text-2xl text-[var(--foreground)]">
               Invite New Members
             </h2>
             <p className="text-sm text-[var(--muted)] mt-1 leading-6">
@@ -334,7 +334,7 @@ export default function TeamPage() {
               {invites.map((invite) => (
                 <li
                   key={invite.id}
-                  className="flex flex-col gap-3 rounded-2xl border border-[var(--line)] p-3 sm:flex-row sm:items-center"
+                  className="flex flex-col gap-3 border border-[var(--line)] p-3 sm:flex-row sm:items-center"
                 >
                   <span className="min-w-0 flex-1 text-sm text-[var(--muted)]">
                     <span className="block truncate font-mono text-xs text-[var(--foreground)]">

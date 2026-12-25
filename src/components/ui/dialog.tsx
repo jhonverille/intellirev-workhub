@@ -95,7 +95,7 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.38)] px-4 py-8 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(13,13,12,0.5)] px-4 py-8"
       role="dialog"
       aria-modal="true"
       aria-labelledby={headingId}
@@ -109,13 +109,13 @@ export function Dialog({
       <div
         ref={panelRef}
         className={cn(
-          "w-full overflow-hidden rounded-[32px] border border-[var(--line)] bg-[var(--surface)] shadow-2xl",
+          "w-full overflow-hidden border border-[var(--line)] bg-[var(--surface)] shadow-2xl",
           size === "lg" ? "max-w-3xl" : "max-w-xl",
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-[var(--line)] px-6 py-5">
           <div>
-            <h2 id={headingId} className="text-xl font-semibold text-[var(--foreground)]">
+            <h2 id={headingId} className="text-3xl text-[var(--foreground)]">
               {title}
             </h2>
             {description ? (
@@ -126,7 +126,7 @@ export function Dialog({
           </div>
           <button
             onClick={onClose}
-            className="rounded-2xl p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="p-2 text-[var(--muted)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             aria-label="Close dialog"
           >
             <XIcon className="h-5 w-5" />

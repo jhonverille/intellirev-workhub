@@ -19,7 +19,7 @@ export function EntityActions({
   if (!canEdit) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
       <Button
         variant="secondary"
         size="sm"

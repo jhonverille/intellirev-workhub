@@ -102,7 +102,7 @@ export function NoteForm({ initialValue, members = [], onSubmit, onCancel }: Not
               {members.map((member) => (
                 <label
                   key={member.uid}
-                  className="flex flex-1 items-center gap-3 text-sm cursor-pointer p-2.5 rounded-xl hover:bg-[var(--surface-strong)] transition border border-[var(--line)]"
+                  className="flex flex-1 items-center gap-3 text-sm cursor-pointer p-2.5 hover:bg-[var(--surface-strong)] transition border border-[var(--line)]"
                 >
                   <input
                     type="checkbox"
@@ -111,7 +111,7 @@ export function NoteForm({ initialValue, members = [], onSubmit, onCancel }: Not
                       if (e.target.checked) setAssigneeIds([...assigneeIds, member.uid]);
                       else setAssigneeIds(assigneeIds.filter((id) => id !== member.uid));
                     }}
-                    className="h-4 w-4 rounded border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)] cursor-pointer"
+                    className="h-4 w-4 border-[var(--line)] text-[var(--accent)] focus:ring-[var(--accent)] cursor-pointer"
                   />
                   <div className="flex flex-col min-w-0 leading-tight">
                     <span className="truncate font-medium">{member.displayName || "Unknown User"}</span>
@@ -128,14 +128,14 @@ export function NoteForm({ initialValue, members = [], onSubmit, onCancel }: Not
         label="Content"
         error={errors.content}
         action={
-          <div className="flex items-center gap-1 rounded-lg bg-[var(--surface-strong)] p-1">
+          <div className="flex items-center gap-1 bg-[var(--surface-strong)] p-1">
             <button
               type="button"
               onClick={() => setMode("edit")}
               className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-1 text-xs font-medium transition",
+                "flex items-center gap-2 px-2 py-1 text-xs font-medium transition",
                 mode === "edit"
-                  ? "bg-[var(--surface)] text-[var(--foreground)] shadow-sm"
+                  ? "bg-[var(--surface)] text-[var(--foreground)]"
                   : "text-[var(--muted)] hover:text-[var(--foreground)]",
               )}
             >
@@ -146,9 +146,9 @@ export function NoteForm({ initialValue, members = [], onSubmit, onCancel }: Not
               type="button"
               onClick={() => setMode("preview")}
               className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-1 text-xs font-medium transition",
+                "flex items-center gap-2 px-2 py-1 text-xs font-medium transition",
                 mode === "preview"
-                  ? "bg-[var(--surface)] text-[var(--foreground)] shadow-sm"
+                  ? "bg-[var(--surface)] text-[var(--foreground)]"
                   : "text-[var(--muted)] hover:text-[var(--foreground)]",
               )}
             >
@@ -178,7 +178,7 @@ export function NoteForm({ initialValue, members = [], onSubmit, onCancel }: Not
           ) : (
             <div
               {...fieldProps}
-              className="min-h-52 rounded-2xl bg-[var(--surface-strong)] p-4 ring-1 ring-[var(--line)]"
+              className="min-h-52 bg-[var(--surface-strong)] p-4 ring-1 ring-[var(--line)]"
             >
               {content.trim() ? (
                 <Markdown content={content} />

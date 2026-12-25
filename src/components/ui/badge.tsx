@@ -7,18 +7,18 @@ type BadgeProps = {
 };
 
 const tones: Record<NonNullable<BadgeProps["tone"]>, string> = {
-  neutral: "bg-[var(--surface-strong)] text-[var(--foreground)]",
-  accent: "bg-[var(--accent-soft)] text-[var(--accent)]",
-  success: "bg-[var(--success-soft)] text-[var(--success)]",
-  warning: "bg-[var(--warning-soft)] text-[var(--warning)]",
-  danger: "bg-[var(--danger-soft)] text-[var(--danger)]",
+  neutral: "text-[var(--muted)]",
+  accent: "text-[var(--accent)]",
+  success: "text-[var(--success)]",
+  warning: "text-[var(--warning)]",
+  danger: "text-[var(--danger)]",
 };
 
 export function Badge({ children, tone = "neutral", className }: BadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold capitalize",
+        "inline-flex w-fit items-center border border-current/35 px-2 py-0.5 font-mono text-[11px] uppercase leading-5",
         tones[tone],
         className,
       )}

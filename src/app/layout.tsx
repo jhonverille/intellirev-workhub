@@ -1,15 +1,22 @@
 import type { Metadata } from "next";
-import { Manrope, Newsreader } from "next/font/google";
+import { Bebas_Neue, Hanken_Grotesk, IBM_Plex_Mono } from "next/font/google";
 import { WorkHubProvider } from "@/lib/work-hub-store";
 import "./globals.css";
 
-const manrope = Manrope({
-  variable: "--font-manrope",
+const hankenGrotesk = Hanken_Grotesk({
+  variable: "--font-hanken-grotesk",
   subsets: ["latin"],
 });
 
-const newsreader = Newsreader({
-  variable: "--font-newsreader",
+const bebasNeue = Bebas_Neue({
+  variable: "--font-bebas-neue",
+  weight: "400",
+  subsets: ["latin"],
+});
+
+const plexMono = IBM_Plex_Mono({
+  variable: "--font-plex-mono",
+  weight: ["400", "500"],
   subsets: ["latin"],
 });
 
@@ -29,7 +36,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${manrope.variable} ${newsreader.variable} antialiased`}>
+      <body
+        className={`${hankenGrotesk.variable} ${bebasNeue.variable} ${plexMono.variable} antialiased`}
+      >
         <WorkHubProvider>{children}</WorkHubProvider>
       </body>
     </html>

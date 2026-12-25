@@ -99,7 +99,7 @@ export function RichTextToolbar({ textareaRef, value, onChange }: RichTextToolba
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-0.5 rounded-xl border border-[var(--line)] bg-[var(--surface-strong)] p-1.5">
+    <div className="flex flex-wrap items-center gap-0.5 border border-[var(--line)] bg-[var(--surface-strong)] p-1.5">
       {actions.map((action, i) => {
         const isDivider = i === 2 || i === 4 || i === 6 || i === 8;
         return (
@@ -113,8 +113,8 @@ export function RichTextToolbar({ textareaRef, value, onChange }: RichTextToolba
               aria-label={action.label}
               onClick={() => applyAction(action)}
               className={cn(
-                "flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] transition-all",
-                "hover:bg-[var(--surface)] hover:text-[var(--foreground)] hover:shadow-sm",
+                "flex h-7 w-7 items-center justify-center text-[var(--muted)] transition-all",
+                "hover:bg-[var(--surface)] hover:text-[var(--foreground)]",
                 "active:scale-90"
               )}
             >

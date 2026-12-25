@@ -28,8 +28,8 @@ export function CollectionToolbar({
   filters,
 }: CollectionToolbarProps) {
   return (
-    <Surface className="overflow-hidden p-1">
-      <div className="rounded-[24px] bg-[linear-gradient(180deg,color-mix(in_srgb,var(--surface)_94%,white),var(--surface))] p-5">
+    <Surface>
+      <div className="p-6">
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
           <div className="space-y-5">
             <div className="relative">
@@ -49,7 +49,7 @@ export function CollectionToolbar({
           </div>
 
           <div className="flex items-center justify-between gap-3 lg:flex-col lg:items-end lg:pt-1">
-            <div className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-strong)] px-3 py-2 text-sm text-[var(--muted)]">
+            <div className="inline-flex items-center gap-2 py-3 font-mono text-xs uppercase text-[var(--muted)]">
               <FilterIcon className="h-4 w-4" />
               {totalCount} matching {totalLabel}
               {totalCount === 1 ? "" : "s"}

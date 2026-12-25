@@ -49,29 +49,24 @@ export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
       className={cn(
         "flex h-full flex-col",
         mobile
-          ? "w-full max-w-xs rounded-r-[32px] border-r border-[var(--line)] bg-[var(--surface)] p-5 shadow-xl"
-          : "w-72 border-r border-[var(--line)] bg-[color-mix(in_srgb,var(--surface)_78%,white)] p-5",
+          ? "w-full max-w-xs overflow-y-auto border-l border-[var(--line)] bg-[var(--background)]"
+          : "w-60 border-r border-[var(--line)]",
       )}
     >
-      <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-3 rounded-3xl px-2 py-3">
-        <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[20px] bg-transparent text-[var(--accent-foreground)]">
-          <Image src="/logo.png" alt="Work Hub Logo" width={64} height={64} className="max-h-full max-w-full object-contain" />
+      <Link href="/dashboard" onClick={onNavigate} className="flex h-[81px] shrink-0 items-center gap-3 border-b border-[var(--line)] px-5">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden bg-[#0d0d0c]">
+          <Image src="/logo.png" alt="Work Hub Logo" width={40} height={40} className="h-full w-full scale-[1.7] object-contain" />
         </span>
-        <span>
-          <span className="block text-lg font-semibold tracking-tight text-[var(--foreground)]">
-            {data.name || "Work Hub"}
-          </span>
-          <span className="block text-sm text-[var(--muted)]">
-            Workspace
-          </span>
+        <span className="min-w-0 truncate font-display text-3xl uppercase leading-none text-[var(--foreground)]">
+          {data.name || "Work Hub"}
         </span>
       </Link>
 
       {user && workspaces.some((workspace) => workspace.id !== currentWorkspaceId) && (
-        <label className="mt-4 block px-2 text-xs font-medium text-[var(--muted)]">
+        <label className="block border-b border-[var(--line)] px-6 py-5 font-mono text-[11px] uppercase text-[var(--muted)]">
           Switch workspace
           <Select
-            className="mt-1"
+            className="mt-2 font-sans normal-case"
             value={currentWorkspaceId ?? ""}
             onChange={(event) => {
               void switchWorkspace(user.uid, event.target.value);
@@ -90,7 +85,7 @@ export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
         </label>
       )}
 
-      <nav className="mt-8 flex flex-1 flex-col gap-2.5">
+      <nav className="flex flex-1 flex-col py-4">
         {appNavigation.map((item) => {
           const Icon = iconMap[item.icon as keyof typeof iconMap];
           const active = pathname === item.href;
@@ -101,27 +96,24 @@ export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
               href={item.href}
               onClick={onNavigate}
               className={cn(
-                "group relative flex items-center gap-3 rounded-[20px] px-4 py-3 text-sm font-medium transition-colors",
+                "relative flex items-center gap-3 px-6 py-3 text-sm uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]",
                 active
-                  ? "text-[var(--background)]"
+                  ? "font-semibold text-[var(--foreground)]"
                   : "text-[var(--muted)] hover:text-[var(--foreground)]",
               )}
             >
               {active && (
                 <motion.div
                   layoutId="sidebar-active"
-                  className="absolute inset-0 z-0 rounded-[20px] bg-[var(--foreground)] shadow-sm"
+                  className="absolute inset-y-0 left-0 w-1 bg-[var(--accent)]"
                   transition={{ type: "spring", stiffness: 380, damping: 30 }}
                 />
               )}
               
-              <Icon className={cn(
-                "relative z-10 h-5 w-5 transition-transform duration-200 group-hover:scale-110",
-                active && "text-[var(--background)]"
-              )} />
-              <span className="relative z-10 flex-1">{item.label}</span>
+              <Icon className={cn("h-4 w-4", active && "text-[var(--accent)]")} />
+              <span className="flex-1">{item.label}</span>
               {item.href === "/dashboard" && pendingCount > 0 && (
-                <span className="relative z-10 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white shadow-sm ring-2 ring-[var(--surface)]">
+                <span className="flex h-5 w-5 items-center justify-center bg-[var(--accent)] font-mono text-[11px] text-[var(--accent-foreground)]">
                   {pendingCount}
                 </span>
               )}

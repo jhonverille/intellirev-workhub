@@ -9,7 +9,7 @@ export function Checkbox({
   return (
     <input
       type="checkbox"
-      className={`h-5 w-5 rounded-lg border-[var(--line)] bg-[var(--surface-strong)] text-[var(--accent)] focus:ring-[var(--accent)] cursor-pointer transition-all hover:border-[var(--muted)] ${className}`}
+      className={`h-5 w-5 cursor-pointer ${className}`}
       {...props}
     />
   );

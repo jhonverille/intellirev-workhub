@@ -10,22 +10,13 @@ type SummaryCardProps = {
 
 export function SummaryCard({ label, value, meta, icon }: SummaryCardProps) {
   return (
-    <Surface className="relative overflow-hidden p-5">
-      <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-r from-[var(--accent-soft)] via-transparent to-transparent" />
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-3">
-          <p className="text-sm font-medium text-[var(--muted)]">{label}</p>
-          <div>
-            <p className="text-3xl font-semibold tracking-tight text-[var(--foreground)]">
-              {value}
-            </p>
-            <p className="mt-1 text-sm text-[var(--muted)]">{meta}</p>
-          </div>
-        </div>
-        <div className="rounded-3xl bg-[color-mix(in_srgb,var(--accent-soft)_70%,white)] p-3 text-[var(--accent)]">
-          {icon}
-        </div>
+    <Surface className="p-6">
+      <div className="flex items-center justify-between gap-4 text-[var(--accent)]">
+        <p className="eyebrow">{label}</p>
+        {icon}
       </div>
+      <p className="mt-2 font-display text-6xl leading-none text-[var(--foreground)]">{value}</p>
+      <p className="mt-4 border-t border-[var(--line)] pt-4 text-sm text-[var(--muted)]">{meta}</p>
     </Surface>
   );
 }
