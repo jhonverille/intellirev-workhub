@@ -47,10 +47,8 @@ export function Sidebar({ mobile = false, onNavigate }: SidebarProps) {
   return (
     <aside
       className={cn(
-        "flex h-full flex-col",
-        mobile
-          ? "w-full max-w-xs overflow-y-auto border-l border-[var(--line)] bg-[var(--background)]"
-          : "w-60 border-r border-[var(--line)]",
+        "flex h-full flex-col border-r border-[var(--line)]",
+        mobile ? "w-full max-w-xs overflow-y-auto bg-[var(--background)]" : "w-60",
       )}
     >
       <Link href="/dashboard" onClick={onNavigate} className="flex h-[81px] shrink-0 items-center gap-3 border-b border-[var(--line)] px-5">

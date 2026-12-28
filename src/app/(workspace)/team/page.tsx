@@ -115,15 +115,13 @@ export default function TeamPage() {
     return watchOpenInvites(userId, currentWorkspaceId, setInvites);
   }, [isOwner, userId, currentWorkspaceId]);
 
-  // Entity counts visible to this user
-  const entityCounts = useMemo(() => {
-    return {
-      tasks: data.tasks.length,
-      projects: data.projects.length,
-      notes: data.notes.length,
-      links: data.links.length,
-    };
-  }, [data]);
+  // Private items count only for the people who can open them.
+  const visibleItems = [
+    { noun: "task", count: data.tasks.length, Icon: CheckSquareIcon },
+    { noun: "project", count: data.projects.length, Icon: FolderIcon },
+    { noun: "note", count: data.notes.length, Icon: NoteIcon },
+    { noun: "link", count: data.links.length, Icon: LinkIcon },
+  ];
 
   const run = async (action: Promise<unknown>, failure: string) => {
     setIsBusy(true);
@@ -168,6 +166,19 @@ export default function TeamPage() {
             <h2 className="text-2xl">
               {data.name || "This Workspace"}
             </h2>
+            <p className="mt-3 text-xs text-[var(--muted)]">What you can see here</p>
+            <ul aria-label="What you can see here" className="mt-2 flex flex-wrap gap-3">
+              {visibleItems.map(({ noun, count, Icon }) => (
+                <li
+                  key={noun}
+                  className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5"
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {count} {noun}
+                  {count === 1 ? "" : "s"}
+                </li>
+              ))}
+            </ul>
           </div>
 
           <div className="p-6">
@@ -188,26 +199,6 @@ export default function TeamPage() {
                 <p className="text-xs text-[var(--muted)]">
                   Owner since {formatDate(head.joinedAt)}
                 </p>
-
-                {/* Entity counts */}
-                <div className="flex flex-wrap gap-3 pt-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5">
-                    <CheckSquareIcon className="h-3.5 w-3.5" />
-                    {entityCounts.tasks} tasks
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5">
-                    <FolderIcon className="h-3.5 w-3.5" />
-                    {entityCounts.projects} projects
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5">
-                    <NoteIcon className="h-3.5 w-3.5" />
-                    {entityCounts.notes} notes
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)] bg-[var(--surface-strong)] px-3 py-1.5">
-                    <LinkIcon className="h-3.5 w-3.5" />
-                    {entityCounts.links} links
-                  </span>
-                </div>
               </div>
 
               <Badge tone="accent" className="hidden sm:inline-flex self-start">

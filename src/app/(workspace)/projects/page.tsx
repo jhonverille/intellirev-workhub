@@ -13,7 +13,6 @@ import {
   CalendarIcon,
   FilterIcon,
   FolderIcon,
-  LockIcon,
   PlusIcon,
 } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +48,8 @@ export default function ProjectsPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  // What the delete dialog is asking about: one item, or everything ticked.
+  const [idsToDelete, setIdsToDelete] = useState<string[] | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<string | null>(null);
 
   const scopedProjects = scope === "mine" ? filterMineOrAssigned(data.projects, user?.uid) : data.projects;
@@ -210,12 +210,6 @@ export default function ProjectsPage() {
                         <Badge tone={getProjectStatusTone(project.status)}>
                           {project.status}
                         </Badge>
-                        {project.visibility === "private" && (
-                          <span className="inline-flex items-center gap-1 border border-current/35 px-2 py-0.5 font-mono text-[11px] uppercase leading-5 text-[var(--warning)]">
-                            <LockIcon className="h-3 w-3" />
-                            Private
-                          </span>
-                        )}
                       </div>
                       <p className="text-sm leading-6 text-[var(--muted)]">
                         {project.description || "No description yet."}
@@ -225,10 +219,7 @@ export default function ProjectsPage() {
                   <div onClick={(e) => e.stopPropagation()}>
                     <EntityActions
                       onEdit={() => setEditingProject(project)}
-                      onDelete={() => {
-                        setSelectedIds(new Set([project.id]));
-                        setIsBulkDeleteOpen(true);
-                      }}
+                      onDelete={() => setIdsToDelete([project.id])}
                       canEdit={canManageItem(project)}
                     />
                   </div>
@@ -263,7 +254,7 @@ export default function ProjectsPage() {
       <BulkActions
         selectedCount={selectedIds.size}
         onClear={() => setSelectedIds(new Set())}
-        onDelete={() => setIsBulkDeleteOpen(true)}
+        onDelete={() => setIdsToDelete(Array.from(selectedIds))}
         noun="project"
       />
 
@@ -307,19 +298,17 @@ export default function ProjectsPage() {
       </FormDialog>
 
       <ConfirmDialog
-        open={isBulkDeleteOpen}
-        title={`Delete ${selectedIds.size === 1 ? "project" : "projects"}`}
+        open={idsToDelete !== null}
+        title={`Delete ${idsToDelete?.length === 1 ? "project" : "projects"}`}
         description={`Are you sure you want to delete ${
-          selectedIds.size === 1 ? "this project" : `${selectedIds.size} projects`
+          idsToDelete?.length === 1 ? "this project" : `${idsToDelete?.length} projects`
         }? Related tasks will stay in your list without a project.`}
-        onCancel={() => {
-          setIsBulkDeleteOpen(false);
-          if (selectedIds.size === 1) setSelectedIds(new Set());
-        }}
+        onCancel={() => setIdsToDelete(null)}
         onConfirm={() => {
-          deleteItems("projects", Array.from(selectedIds));
-          setSelectedIds(new Set());
-          setIsBulkDeleteOpen(false);
+          if (!idsToDelete) return;
+          deleteItems("projects", idsToDelete);
+          setSelectedIds(new Set([...selectedIds].filter((id) => !idsToDelete.includes(id))));
+          setIdsToDelete(null);
         }}
       />
 

@@ -32,7 +32,8 @@ export default function QuickLinksPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingLink, setEditingLink] = useState<QuickLink | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  // What the delete dialog is asking about: one item, or everything ticked.
+  const [idsToDelete, setIdsToDelete] = useState<string[] | null>(null);
 
   const categories = Array.from(new Set(data.links.map((link) => link.category))).sort();
   const query = safeLower(localSearch.trim());
@@ -180,10 +181,7 @@ export default function QuickLinksPage() {
               </div>
               <EntityActions
                 onEdit={() => setEditingLink(link)}
-                onDelete={() => {
-                  setSelectedIds(new Set([link.id]));
-                  setIsBulkDeleteOpen(true);
-                }}
+                onDelete={() => setIdsToDelete([link.id])}
                 canEdit={canManageItem(link)}
               />
             </div>
@@ -195,7 +193,7 @@ export default function QuickLinksPage() {
       <BulkActions
         selectedCount={selectedIds.size}
         onClear={() => setSelectedIds(new Set())}
-        onDelete={() => setIsBulkDeleteOpen(true)}
+        onDelete={() => setIdsToDelete(Array.from(selectedIds))}
         noun="link"
       />
 
@@ -237,19 +235,17 @@ export default function QuickLinksPage() {
       </FormDialog>
 
       <ConfirmDialog
-        open={isBulkDeleteOpen}
-        title={`Delete ${selectedIds.size === 1 ? "link" : "links"}`}
+        open={idsToDelete !== null}
+        title={`Delete ${idsToDelete?.length === 1 ? "link" : "links"}`}
         description={`Are you sure you want to delete ${
-          selectedIds.size === 1 ? "this link" : `${selectedIds.size} links`
+          idsToDelete?.length === 1 ? "this link" : `${idsToDelete?.length} links`
         }?`}
-        onCancel={() => {
-          setIsBulkDeleteOpen(false);
-          if (selectedIds.size === 1) setSelectedIds(new Set());
-        }}
+        onCancel={() => setIdsToDelete(null)}
         onConfirm={() => {
-          deleteItems("links", Array.from(selectedIds));
-          setSelectedIds(new Set());
-          setIsBulkDeleteOpen(false);
+          if (!idsToDelete) return;
+          deleteItems("links", idsToDelete);
+          setSelectedIds(new Set([...selectedIds].filter((id) => !idsToDelete.includes(id))));
+          setIdsToDelete(null);
         }}
       />
     </div>

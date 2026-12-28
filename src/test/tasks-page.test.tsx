@@ -12,6 +12,7 @@ import {
   readPrivateData,
   readStoredItems,
   renderWithProvider,
+  seedPrivateData,
   signInWithWorkspace,
   testUser,
 } from "@/test/test-utils";
@@ -109,6 +110,67 @@ describe("a new item", () => {
     await user.selectOptions(screen.getByLabelText("Project"), "");
     expect(screen.getByLabelText("Privacy")).toHaveValue("public");
     expect(screen.getByLabelText("Privacy")).toBeEnabled();
+  });
+});
+
+describe("the lists", () => {
+  const owned = { ownerId: testUser.uid, visibility: "public" as const, assigneeIds: [] };
+  const dates = { createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() };
+  const names = ["First", "Second"];
+  const content = {
+    tasks: names.map((name) => makeTask({ id: name, title: name })),
+    projects: names.map((name) => ({
+      ...owned, ...dates, id: name, name, description: "", status: "active" as const, deadline: null,
+    })),
+    notes: names.map((name) => ({ ...owned, ...dates, id: name, title: name, content: "-", tags: [] })),
+    links: names.map((name) => ({
+      ...owned, ...dates, id: name, title: name, url: "https://example.com", category: "Work",
+    })),
+  };
+
+  it.each([
+    ["tasks", TasksPage],
+    ["projects", ProjectsPage],
+    ["notes", NotesPage],
+    ["links", LinksPage],
+  ] as const)("delete one of the %s and leave what is ticked alone", async (type, Page) => {
+    signInWithWorkspace({ ...emptyContent, [type]: content[type] });
+    const user = userEvent.setup();
+    renderWithProvider(<Page />);
+    const tick = await screen.findByRole("checkbox", { name: "Select First" });
+    const second = screen.getByRole("checkbox", { name: "Select Second" });
+    const deleteSecond = async (answer: string) => {
+      const buttons = screen.getAllByRole("button", { name: "Delete" });
+      const names = screen.getAllByRole("checkbox", { name: /^Select (First|Second)$/ });
+      await user.click(buttons[names.indexOf(second)]);
+      const dialog = screen.getByRole("dialog");
+      expect(second).not.toBeChecked();
+      await user.click(within(dialog).getByRole("button", { name: answer }));
+    };
+
+    await user.click(tick);
+    await deleteSecond("Cancel");
+    expect(tick).toBeChecked();
+    expect(second).toBeInTheDocument();
+
+    await deleteSecond("Delete");
+    await waitFor(() => expect(second).not.toBeInTheDocument());
+    expect(tick).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Delete item" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(tick).not.toBeInTheDocument());
+  });
+
+  it.each([
+    ["projects", ProjectsPage],
+    ["notes", NotesPage],
+  ] as const)("say only once that one of the %s is private", async (type, Page) => {
+    signInWithWorkspace(emptyContent);
+    seedPrivateData({ ...emptyContent, [type]: [{ ...content[type][0], visibility: "private" }] });
+    renderWithProvider(<Page />);
+    await screen.findByText("First");
+    expect(screen.getAllByText("Private")).toHaveLength(1);
   });
 });
 
