@@ -52,7 +52,8 @@ export default function TasksPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  // What the delete dialog is asking about: one item, or everything ticked.
+  const [idsToDelete, setIdsToDelete] = useState<string[] | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<string | null>(null);
 
   const scopedTasks = scope === "mine" ? filterMineOrAssigned(data.tasks, user?.uid) : data.tasks;
@@ -291,10 +292,7 @@ export default function TasksPage() {
                   <div onClick={(e) => e.stopPropagation()}>
                     <EntityActions
                       onEdit={() => setEditingTask(task)}
-                      onDelete={() => {
-                        setSelectedIds(new Set([task.id]));
-                        setIsBulkDeleteOpen(true);
-                      }}
+                      onDelete={() => setIdsToDelete([task.id])}
                       canEdit={canManageItem(task)}
                     />
                   </div>
@@ -308,7 +306,7 @@ export default function TasksPage() {
       <BulkActions
         selectedCount={selectedIds.size}
         onClear={() => setSelectedIds(new Set())}
-        onDelete={() => setIsBulkDeleteOpen(true)}
+        onDelete={() => setIdsToDelete(Array.from(selectedIds))}
         noun="task"
       />
 
@@ -354,19 +352,17 @@ export default function TasksPage() {
       </FormDialog>
 
       <ConfirmDialog
-        open={isBulkDeleteOpen}
-        title={`Delete ${selectedIds.size === 1 ? "task" : "tasks"}`}
+        open={idsToDelete !== null}
+        title={`Delete ${idsToDelete?.length === 1 ? "task" : "tasks"}`}
         description={`Are you sure you want to delete ${
-          selectedIds.size === 1 ? "this task" : `${selectedIds.size} tasks`
+          idsToDelete?.length === 1 ? "this task" : `${idsToDelete?.length} tasks`
         }?`}
-        onCancel={() => {
-          setIsBulkDeleteOpen(false);
-          if (selectedIds.size === 1) setSelectedIds(new Set());
-        }}
+        onCancel={() => setIdsToDelete(null)}
         onConfirm={() => {
-          deleteItems("tasks", Array.from(selectedIds));
-          setSelectedIds(new Set());
-          setIsBulkDeleteOpen(false);
+          if (!idsToDelete) return;
+          deleteItems("tasks", idsToDelete);
+          setSelectedIds(new Set([...selectedIds].filter((id) => !idsToDelete.includes(id))));
+          setIdsToDelete(null);
         }}
       />
 

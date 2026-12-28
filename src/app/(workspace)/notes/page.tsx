@@ -10,7 +10,6 @@ import { EntityActions } from "@/components/workspace/entity-actions";
 import { FormDialog } from "@/components/workspace/form-dialog";
 import {
   FilterIcon,
-  LockIcon,
   NoteIcon,
   PlusIcon,
 } from "@/components/icons";
@@ -46,7 +45,8 @@ export default function NotesPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
+  // What the delete dialog is asking about: one item, or everything ticked.
+  const [idsToDelete, setIdsToDelete] = useState<string[] | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<string | null>(null);
 
   const scopedNotes = scope === "mine" ? filterMineOrAssigned(data.notes, user?.uid) : data.notes;
@@ -165,17 +165,7 @@ export default function NotesPage() {
                   </div>
                   <div className="space-y-3">
                     <div>
-                      <div className="flex flex-wrap items-center gap-2 mb-1">
-                        <h2 className="text-2xl text-[var(--foreground)]">
-                          {note.title}
-                        </h2>
-                        {note.visibility === "private" && (
-                          <span className="inline-flex items-center gap-1 border border-current/35 px-2 py-0.5 font-mono text-[11px] uppercase leading-5 text-[var(--warning)]">
-                            <LockIcon className="h-3 w-3" />
-                            Private
-                          </span>
-                        )}
-                      </div>
+                      <h2 className="mb-1 text-2xl text-[var(--foreground)]">{note.title}</h2>
                       <p className="mt-1 text-sm text-[var(--muted)]">
                         Updated {formatDate(note.updatedAt)}
                       </p>
@@ -209,10 +199,7 @@ export default function NotesPage() {
                 <div onClick={(e) => e.stopPropagation()}>
                   <EntityActions
                     onEdit={() => setEditingNote(note)}
-                    onDelete={() => {
-                      setSelectedIds(new Set([note.id]));
-                      setIsBulkDeleteOpen(true);
-                    }}
+                    onDelete={() => setIdsToDelete([note.id])}
                     canEdit={canManageItem(note)}
                   />
                 </div>
@@ -225,7 +212,7 @@ export default function NotesPage() {
       <BulkActions
         selectedCount={selectedIds.size}
         onClear={() => setSelectedIds(new Set())}
-        onDelete={() => setIsBulkDeleteOpen(true)}
+        onDelete={() => setIdsToDelete(Array.from(selectedIds))}
         noun="note"
       />
 
@@ -271,19 +258,17 @@ export default function NotesPage() {
       </FormDialog>
 
       <ConfirmDialog
-        open={isBulkDeleteOpen}
-        title={`Delete ${selectedIds.size === 1 ? "note" : "notes"}`}
+        open={idsToDelete !== null}
+        title={`Delete ${idsToDelete?.length === 1 ? "note" : "notes"}`}
         description={`Are you sure you want to delete ${
-          selectedIds.size === 1 ? "this note" : `${selectedIds.size} notes`
+          idsToDelete?.length === 1 ? "this note" : `${idsToDelete?.length} notes`
         }?`}
-        onCancel={() => {
-          setIsBulkDeleteOpen(false);
-          if (selectedIds.size === 1) setSelectedIds(new Set());
-        }}
+        onCancel={() => setIdsToDelete(null)}
         onConfirm={() => {
-          deleteItems("notes", Array.from(selectedIds));
-          setSelectedIds(new Set());
-          setIsBulkDeleteOpen(false);
+          if (!idsToDelete) return;
+          deleteItems("notes", idsToDelete);
+          setSelectedIds(new Set([...selectedIds].filter((id) => !idsToDelete.includes(id))));
+          setIdsToDelete(null);
         }}
       />
 

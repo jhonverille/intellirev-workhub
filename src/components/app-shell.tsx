@@ -138,12 +138,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {sidebarOpen ? (
           <div className="fixed inset-0 z-40 flex lg:hidden">
+            <Sidebar mobile onNavigate={() => setSidebarOpen(false)} />
             <button
               className="flex-1 bg-[rgba(13,13,12,0.5)]"
               onClick={() => setSidebarOpen(false)}
               aria-label="Close navigation"
             />
-            <Sidebar mobile onNavigate={() => setSidebarOpen(false)} />
           </div>
         ) : null}
 

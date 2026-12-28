@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import CalendarPage from "@/app/(workspace)/calendar/page";
 import SettingsPage from "@/app/(workspace)/settings/page";
 import TasksPage from "@/app/(workspace)/tasks/page";
+import TeamPage from "@/app/(workspace)/team/page";
+import { AppShell } from "@/components/app-shell";
 import { LinkForm } from "@/components/forms/link-form";
 import { Dialog } from "@/components/ui/dialog";
 import { UserButton } from "@/components/user-button";
@@ -29,6 +31,7 @@ const pushSpy = vi.fn();
 vi.mock("next/navigation", () => ({
   usePathname: () => "/tasks",
   useRouter: () => ({ push: pushSpy }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 describe("a form in a dialog", () => {
@@ -191,6 +194,33 @@ describe("the settings page", () => {
     await act(async () => emitInitialSnapshot(workspaceDocPath()));
     await waitFor(() => expect(screen.getByRole("button", { name: "Import" })).toBeEnabled());
   });
+});
+
+it("counts what this member can see for the workspace, not for its owner", async () => {
+  signInWithWorkspace({ ...emptyContent, tasks: [makeTask({ id: "one", title: "One" })] });
+  renderWithProvider(<TeamPage />);
+
+  const counts = await screen.findByRole("list", { name: "What you can see here" });
+  expect(within(counts).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "1 task",
+    "0 projects",
+    "0 notes",
+    "0 links",
+  ]);
+});
+
+it("opens the menu on the side of its button", async () => {
+  signInWithWorkspace(emptyContent);
+  const user = userEvent.setup();
+  renderWithProvider(<AppShell>Page</AppShell>);
+  await user.click(await screen.findByRole("button", { name: "Open navigation" }));
+
+  const close = screen.getByRole("button", { name: "Close navigation" });
+  expect(close.previousElementSibling).toContainElement(
+    within(close.parentElement!).getByRole("link", { name: "Tasks" }),
+  );
+  await user.click(close);
+  expect(close).not.toBeInTheDocument();
 });
 
 it("closes the account menu with Escape", async () => {
